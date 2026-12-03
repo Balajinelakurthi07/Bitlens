@@ -58,27 +58,7 @@ BitLens is a production Vision-RAG (VisRAG) engine built for dense financial doc
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    subgraph Offline["1. Offline Ingestion (Async)"]
-        PDF["Financial PDF"] --> Render["Page Renderer<br/>(150–200 DPI JPEG)"]
-        Render --> R2[("Cloudflare R2<br/>Page Images")]
-        Render --> Modal1["Modal GPU Worker<br/>(ColQwen2.5 3B)"]
-        Modal1 --> Qdrant[("Qdrant Vector DB<br/>1-Bit RAM + FP32 Disk")]
-        Render --> Neon[("Neon Postgres<br/>Doc & Tenant Metadata")]
-    end
-
-    subgraph Online["2. Online Query Path (<100ms Search)"]
-        User["User Query + Dept ID"] --> Modal2["Modal GPU<br/>Query Tokens"]
-        Modal2 --> Search["Qdrant MAX_SIM Search<br/>(8x Oversample + Rescore)"]
-        Qdrant -.-> Search
-        Search --> Expand["Neighbor Expansion<br/>[N, N+1, N-1]"]
-        Expand --> Fetch["Fetch Page Images"]
-        R2 -.-> Fetch
-        Fetch --> VLM["Gemini 2.5 Flash<br/>(High-Res Vision)"]
-        VLM --> Out["Grounded Answer<br/>+ [Page X] Citations"]
-    end
-```
+![BitLens Architecture](docs/architecture.png)
 
 > Want the deep dive? See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for Mermaid sequence and dataflow diagrams, module-by-module code pointers, and quantization tradeoffs.
 
