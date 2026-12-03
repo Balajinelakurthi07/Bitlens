@@ -1,0 +1,40 @@
+{
+  "benchmark": "PatronusAI/financebench",
+  "benchmark_number": 3,
+  "timestamp": "2026-11-19T14:17:35Z",
+  "mode": "full",
+  "encoder_compute": "Modal Serverless GPU (NVIDIA L4)",
+  "num_queries": 150,
+  "num_unique_pages": 168,
+  "run_a_unquantized_baseline": {
+    "ndcg_at_5": 0.6131,
+    "recall_at_1": 0.4867,
+    "recall_at_3": 0.6933,
+    "recall_at_5": 0.7733,
+    "mrr_at_5": 0.5957,
+    "p50_latency_ms": 3.47,
+    "p95_latency_ms": 5.03,
+    "estimated_index_ram_mb": 61.93,
+    "total_queries": 150,
+    "unique_pages": 168
+  },
+  "run_b_binary_quantized": {
+    "ndcg_at_5": 0.6131,
+    "recall_at_1": 0.4867,
+    "recall_at_3": 0.6933,
+    "recall_at_5": 0.7733,
+    "mrr_at_5": 0.5957,
+    "p50_latency_ms": 4.3,
+    "p95_latency_ms": 5.62,
+    "estimated_index_ram_mb": 1.94,
+    "total_queries": 150,
+    "unique_pages": 168
+  },
+  "comparison": {
+    "ndcg_at_5_delta": 0.0,
+    "recall_at_1_delta": 0.0,
+    "recall_at_3_delta": 0.0,
+    "compression_ratio": "31.9x",
+    "accuracy_gate_passed": true
+  }
+}

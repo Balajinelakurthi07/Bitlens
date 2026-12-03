@@ -2,19 +2,16 @@ import uuid
 from typing import List
 from dataclasses import dataclass
 from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
-from app.config import settings
 from app.core.db import get_db
 from app.core.auth import decode_access_token
 from app.models.user import User, Membership
 
-# OAuth2 scheme: Tells FastAPI to extract tokens from Authorization: Bearer <token>
-oauth2_scheme = OAuth2PasswordBearer(
-    tokenUrl=f"{settings.API_V1_STR}/auth/login"
-)
+# HTTPBearer: Gives Swagger UI a simple "Paste your JWT token" input box!
+security_scheme = HTTPBearer(auto_error=True)
 
 
 @dataclass
@@ -25,12 +22,12 @@ class AuthenticatedUserContext:
 
 
 async def get_current_user_context(
-    token: str = Depends(oauth2_scheme),
+    credentials: HTTPAuthorizationCredentials = Depends(security_scheme),
     db: AsyncSession = Depends(get_db)
 ) -> AuthenticatedUserContext:
     """
-    Validates JWT and fetches the user's active department memberships directly from DB.
-    Guarantees that access control boundaries can NEVER be bypassed by client prompts.
+    Validates JWT from 'Authorization: Bearer <token>' header and fetches
+    the user's active department memberships directly from DB.
     """
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -38,6 +35,7 @@ async def get_current_user_context(
         headers={"WWW-Authenticate": "Bearer"},
     )
 
+    token = credentials.credentials
     payload = decode_access_token(token)
     if payload is None:
         raise credentials_exception
@@ -71,4 +69,3 @@ async def get_current_user_context(
         user=user,
         department_ids=allowed_department_ids
     )
-

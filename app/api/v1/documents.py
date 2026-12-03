@@ -97,7 +97,7 @@ async def upload_document(
     filename = file.filename or "untitled_doc"
     mime_type = file.content_type or "application/octet-stream"
 
-    # 3. Trigger Ingestion Pipeline
+    # 3. Trigger Ingestion Pipeline (Handles ColQwen2 + Qdrant + R2 + Relational tracking)
     doc, is_duplicate = await ingestion_service.ingest_document(
         db=db,
         file_bytes=file_bytes,

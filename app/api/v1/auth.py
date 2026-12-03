@@ -1,6 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from typing import Optional
 
 from app.core.db import get_db
 from app.core.auth import verify_password, get_password_hash, create_access_token
@@ -14,7 +16,6 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 async def register_user(user_in: UserCreate, db: AsyncSession = Depends(get_db)):
     """Registers a new user account with a hashed password."""
-    # Check if user already exists
     existing = await db.execute(select(User).where(User.email == user_in.email))
     if existing.scalar_one_or_none():
         raise HTTPException(
@@ -22,7 +23,6 @@ async def register_user(user_in: UserCreate, db: AsyncSession = Depends(get_db))
             detail="A user with this email already exists."
         )
 
-    # Hash the password and create user
     new_user = User(
         email=user_in.email,
         hashed_password=get_password_hash(user_in.password),
@@ -35,12 +35,35 @@ async def register_user(user_in: UserCreate, db: AsyncSession = Depends(get_db))
 
 
 @router.post("/login", response_model=Token)
-async def login_user(credentials: UserLogin, db: AsyncSession = Depends(get_db)):
-    """Verifies credentials and returns a signed JWT access token."""
-    result = await db.execute(select(User).where(User.email == credentials.email))
+async def login_user(
+    credentials: Optional[UserLogin] = None,
+    form_data: Optional[OAuth2PasswordRequestForm] = Depends(lambda: None),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Verifies credentials and returns a signed JWT access token.
+    Supports both JSON body and OAuth2 form data.
+    """
+    email = None
+    password = None
+
+    if credentials:
+        email = credentials.email
+        password = credentials.password
+    elif form_data:
+        email = form_data.username
+        password = form_data.password
+
+    if not email or not password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email and password are required."
+        )
+
+    result = await db.execute(select(User).where(User.email == email))
     user = result.scalar_one_or_none()
 
-    if not user or not verify_password(credentials.password, user.hashed_password):
+    if not user or not verify_password(password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
@@ -62,7 +85,6 @@ async def read_current_user(
     """Returns the authenticated user's profile and their authorized department list."""
     from app.models.user import Department, Membership
 
-    # Fetch full department details
     dept_query = (
         select(Department)
         .join(Membership, Membership.department_id == Department.id)
@@ -79,4 +101,3 @@ async def read_current_user(
         created_at=auth_ctx.user.created_at,
         departments=[DepartmentOut.model_validate(d) for d in departments]
     )
-

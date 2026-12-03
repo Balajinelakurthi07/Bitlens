@@ -7,8 +7,6 @@ from sqlalchemy import select
 
 from app.models.document import Document, Chunk
 from app.services.storage import storage_service
-from app.services.parser import parser_service
-from app.services.embedding import embedding_service
 
 
 class IngestionService:
@@ -68,32 +66,48 @@ class IngestionService:
         db.add(new_doc)
         await db.flush()  # Flush to generate new_doc.id
 
-        # 4. Parse & Chunk
-        parsed_chunks = parser_service.chunk_document(filename, file_bytes)
-
-        if parsed_chunks:
-            # 5. Generate embeddings for all chunks in batch
-            chunk_texts = [c.content for c in parsed_chunks]
-            embeddings = embedding_service.embed_texts(chunk_texts)
-
-            # 6. Bulk insert Chunks
+        # 4. Ingest and Index Document
+        if mime_type == "application/pdf" or filename.lower().endswith(".pdf"):
+            # New Visually Grounded RAG Pipeline:
+            # Rasterize with pypdfium2, encode with ColQwen2, store in Qdrant (MaxSim + BQ) and Cloudflare R2
+            from src.pipeline import pipeline as visual_pipeline
+            index_res = visual_pipeline.index_pdf_bytes(
+                pdf_bytes=file_bytes,
+                doc_name=filename,
+                doc_id=str(new_doc.id),
+                department_id=str(department_id),
+            )
+            # Create lightweight Chunk records for relational tracking
             chunk_objects = []
-            for idx, c in enumerate(parsed_chunks):
+            for page in index_res.get("pages", []):
                 chunk_obj = Chunk(
                     doc_id=new_doc.id,
                     department_id=department_id,
-                    chunk_index=c.chunk_index,
-                    page_number=c.page_number,
-                    section_path=c.section_path,
-                    content=c.content,
-                    embedding=embeddings[idx] if idx < len(embeddings) else None,
-                    enrichment={
-                        "token_count": parser_service._count_tokens(c.content),
-                    },
+                    chunk_index=page["page_num"] - 1,
+                    page_number=page["page_num"],
+                    section_path=f"Page {page['page_num']}",
+                    content=f"Visual page {page['page_num']} of {filename}",
+                    modality="image",
+                    asset_uri=page.get("image_url"),
+                    enrichment={"page_num": page["page_num"], "total_pages": index_res.get("total_pages")},
                 )
                 chunk_objects.append(chunk_obj)
-
-            db.add_all(chunk_objects)
+            if chunk_objects:
+                db.add_all(chunk_objects)
+        else:
+            # Fallback for plain text files
+            content_str = file_bytes.decode("utf-8", errors="ignore")
+            chunk_obj = Chunk(
+                doc_id=new_doc.id,
+                department_id=department_id,
+                chunk_index=0,
+                page_number=1,
+                section_path="Full Text",
+                content=content_str[:4000],
+                modality="text",
+                enrichment={"type": "raw_text"},
+            )
+            db.add(chunk_obj)
 
         await db.commit()
         await db.refresh(new_doc)

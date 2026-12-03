@@ -1,0 +1,128 @@
+{
+  "benchmark_1_tatdqa": {
+    "benchmark": "vidore/tatdqa_test",
+    "benchmark_number": 1,
+    "timestamp": "2026-11-19T12:47:57Z",
+    "mode": "full",
+    "encoder_compute": "Modal Serverless GPU (NVIDIA L4)",
+    "num_queries": 1663,
+    "num_unique_pages": 277,
+    "run_a_unquantized_baseline": {
+      "ndcg_at_5": 0.7928,
+      "recall_at_1": 0.6723,
+      "recall_at_3": 0.8413,
+      "recall_at_5": 0.89,
+      "mrr_at_5": 0.7601,
+      "p50_latency_ms": 4.39,
+      "p95_latency_ms": 5.71,
+      "estimated_index_ram_mb": 102.12,
+      "total_queries": 1663,
+      "unique_pages": 277
+    },
+    "run_b_binary_quantized": {
+      "ndcg_at_5": 0.7922,
+      "recall_at_1": 0.6723,
+      "recall_at_3": 0.8406,
+      "recall_at_5": 0.8888,
+      "mrr_at_5": 0.7597,
+      "p50_latency_ms": 5.01,
+      "p95_latency_ms": 6.53,
+      "estimated_index_ram_mb": 3.19,
+      "total_queries": 1663,
+      "unique_pages": 277
+    },
+    "comparison": {
+      "ndcg_at_5_delta": 0.0006,
+      "recall_at_1_delta": 0.0,
+      "recall_at_3_delta": 0.0007,
+      "compression_ratio": "32.0x",
+      "accuracy_gate_passed": true
+    }
+  },
+  "benchmark_2_vidore_v3": {
+    "benchmark": "vidore/vidore_v3_finance_en",
+    "benchmark_number": 2,
+    "timestamp": "2026-11-19T13:49:28Z",
+    "mode": "full",
+    "encoder_compute": "Modal Serverless GPU (NVIDIA L4)",
+    "num_queries": 1854,
+    "num_corpus_pages": 2942,
+    "neighbor_expansion_boost": {
+      "run_a_expansion_delta": 0.0582,
+      "run_b_expansion_delta": 0.0582
+    },
+    "run_a_unquantized_baseline": {
+      "ndcg_at_5": 0.4817,
+      "recall_at_1": 0.4946,
+      "recall_at_3": 0.7152,
+      "recall_at_5": 0.7983,
+      "recall_at_5_expanded": 0.8565,
+      "mrr_at_5": 0.6104,
+      "p50_latency_ms": 60.22,
+      "p95_latency_ms": 74.52,
+      "estimated_index_ram_mb": 1084.58,
+      "total_queries": 1854,
+      "unique_pages": 2942
+    },
+    "run_b_binary_quantized": {
+      "ndcg_at_5": 0.4813,
+      "recall_at_1": 0.4935,
+      "recall_at_3": 0.7131,
+      "recall_at_5": 0.7956,
+      "recall_at_5_expanded": 0.8538,
+      "mrr_at_5": 0.6088,
+      "p50_latency_ms": 60.31,
+      "p95_latency_ms": 75.41,
+      "estimated_index_ram_mb": 33.89,
+      "total_queries": 1854,
+      "unique_pages": 2942
+    },
+    "comparison": {
+      "ndcg_at_5_delta": 0.0004,
+      "recall_at_1_delta": 0.0011,
+      "recall_at_3_delta": 0.0021,
+      "compression_ratio": "32.0x",
+      "accuracy_gate_passed": true
+    }
+  },
+  "benchmark_3_financebench": {
+    "benchmark": "PatronusAI/financebench",
+    "benchmark_number": 3,
+    "timestamp": "2026-11-19T14:17:35Z",
+    "mode": "full",
+    "encoder_compute": "Modal Serverless GPU (NVIDIA L4)",
+    "num_queries": 150,
+    "num_unique_pages": 168,
+    "run_a_unquantized_baseline": {
+      "ndcg_at_5": 0.6131,
+      "recall_at_1": 0.4867,
+      "recall_at_3": 0.6933,
+      "recall_at_5": 0.7733,
+      "mrr_at_5": 0.5957,
+      "p50_latency_ms": 3.47,
+      "p95_latency_ms": 5.03,
+      "estimated_index_ram_mb": 61.93,
+      "total_queries": 150,
+      "unique_pages": 168
+    },
+    "run_b_binary_quantized": {
+      "ndcg_at_5": 0.6131,
+      "recall_at_1": 0.4867,
+      "recall_at_3": 0.6933,
+      "recall_at_5": 0.7733,
+      "mrr_at_5": 0.5957,
+      "p50_latency_ms": 4.3,
+      "p95_latency_ms": 5.62,
+      "estimated_index_ram_mb": 1.94,
+      "total_queries": 150,
+      "unique_pages": 168
+    },
+    "comparison": {
+      "ndcg_at_5_delta": 0.0,
+      "recall_at_1_delta": 0.0,
+      "recall_at_3_delta": 0.0,
+      "compression_ratio": "31.9x",
+      "accuracy_gate_passed": true
+    }
+  }
+}

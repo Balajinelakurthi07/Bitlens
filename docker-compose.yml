@@ -12,7 +12,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rag_admin} -d ${POSTGRES_DB:-rag_knowledge_db}"]
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rag_admin} -d ${POSTGRES_DB:-rag_knowledge_db}" ]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -26,25 +26,7 @@ services:
     volumes:
       - redisdata:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-
-  s3:
-    image: scality/s3server:latest
-    container_name: rag_s3
-    restart: unless-stopped
-    ports:
-      - "9000:8000"
-    environment:
-      - SCALITY_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-admin}
-      - SCALITY_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-admin123}
-      - S3BACKEND=mem
-    volumes:
-      - s3data:/usr/src/app/localData
-    healthcheck:
-      test: ["CMD-SHELL", "nc -z localhost 8000 || exit 1"]
+      test: [ "CMD", "redis-cli", "ping" ]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -52,4 +34,3 @@ services:
 volumes:
   pgdata:
   redisdata:
-  s3data:

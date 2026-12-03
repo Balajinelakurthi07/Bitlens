@@ -9,8 +9,13 @@ from app.api.router import api_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: initialize database tables and extensions
-    await init_db()
+    # Startup: initialize database tables and extensions if PostgreSQL is available
+    try:
+        await init_db()
+        print("✅ PostgreSQL connected and initialized.")
+    except Exception as e:
+        print(f"⚠️  PostgreSQL connection unavailable ({e}).")
+        print("💡 Tip: Start PostgreSQL via 'docker compose up -d postgres' if relational features are needed.")
     yield
     # Shutdown logic if needed (e.g. closing pools)
 

@@ -46,3 +46,20 @@ async def init_db() -> None:
         # Create all tables if they do not exist
         await conn.run_sync(Base.metadata.create_all)
 
+        # Automatic schema migration for new chunk columns (safe & idempotent)
+        await conn.execute(
+            text(
+                "ALTER TABLE chunks ADD COLUMN IF NOT EXISTS modality VARCHAR(20) NOT NULL DEFAULT 'text';"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE chunks ADD COLUMN IF NOT EXISTS asset_uri VARCHAR(1024);"
+            )
+        )
+        await conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_chunks_modality ON chunks (modality);"
+            )
+        )
+

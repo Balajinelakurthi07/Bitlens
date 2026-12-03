@@ -57,6 +57,12 @@ class Chunk(Base, TimestampMixin):
     # Text content
     content: Mapped[str] = mapped_column(Text, nullable=False)
 
+    # Modality: "text" | "table" | "image" | "chart"
+    modality: Mapped[str] = mapped_column(String(20), default="text", nullable=False, index=True)
+
+    # Asset URI in object storage for raw image/chart; None for text and tables
+    asset_uri: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
+
     # Dense Vector Embedding
     embedding = mapped_column(Vector(settings.EMBEDDING_DIMENSION), nullable=True)
 

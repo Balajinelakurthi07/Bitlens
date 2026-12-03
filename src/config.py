@@ -1,0 +1,72 @@
+import os
+from pathlib import Path
+from typing import Optional
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=str(ENV_PATH) if ENV_PATH.exists() else None,
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # Qdrant Vector Store
+    QDRANT_URL: Optional[str] = None
+    QDRANT_API_KEY: Optional[str] = None
+    QDRANT_COLLECTION: str = "financial_reports_colqwen"
+    QDRANT_PATH: str = "./data/qdrant"
+
+    # Gemini Multimodal LLM
+    GEMINI_API_KEY: Optional[str] = None
+    GEMINI_API: Optional[str] = None
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    VLM_MODEL_NAME: str = "gemini-3.5-flash-lite"
+
+    # ColQwen Visual Embedding Model (vidore/colqwen2-v1.0 or vidore/colqwen2.5-v0.2)
+    COLQWEN_MODEL_NAME: str = "vidore/colqwen2-v1.0"
+
+    # Cloudflare R2 / S3 Storage
+    R2_ENDPOINT_URL: Optional[str] = None
+    R2_ACCESS_KEY_ID: Optional[str] = None
+    R2_SECRET_ACCESS_KEY: Optional[str] = None
+    R2_BUCKET_NAME: str = "productionrag"
+
+    # Fallback to general S3 / AWS envs from .env
+    S3_ENDPOINT_URL: Optional[str] = None
+    AWS_ACCESS_KEY_ID: Optional[str] = None
+    AWS_SECRET_ACCESS_KEY: Optional[str] = None
+    S3_BUCKET_NAME: Optional[str] = None
+
+    # Local disk fallback
+    LOCAL_STORAGE_DIR: str = "./storage/pages"
+
+    # PDF Processing Parameters
+    IMAGE_SCALE: float = 2.0  # ~144-150 DPI
+    MAX_IMAGE_EDGE: int = 1280
+    JPEG_QUALITY: int = 85
+
+    @property
+    def gemini_key(self) -> Optional[str]:
+        return self.GEMINI_API_KEY or self.GEMINI_API or os.getenv("GEMINI_API_KEY") or os.getenv("GEMINI_API")
+
+    @property
+    def s3_endpoint(self) -> Optional[str]:
+        return self.R2_ENDPOINT_URL or self.S3_ENDPOINT_URL or os.getenv("S3_ENDPOINT_URL")
+
+    @property
+    def s3_access_key(self) -> Optional[str]:
+        return self.R2_ACCESS_KEY_ID or self.AWS_ACCESS_KEY_ID or os.getenv("AWS_ACCESS_KEY_ID")
+
+    @property
+    def s3_secret_key(self) -> Optional[str]:
+        return self.R2_SECRET_ACCESS_KEY or self.AWS_SECRET_ACCESS_KEY or os.getenv("AWS_SECRET_ACCESS_KEY")
+
+    @property
+    def s3_bucket(self) -> str:
+        return self.R2_BUCKET_NAME or self.S3_BUCKET_NAME or "productionrag"
+
+
+settings = Settings()
