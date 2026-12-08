@@ -63,6 +63,16 @@ class QdrantVectorStore:
             )
             logger.info(f"Collection '{self.collection_name}' created successfully!")
 
+        for field_name in ("doc_id", "department_id"):
+            try:
+                self.client.create_payload_index(
+                    collection_name=self.collection_name,
+                    field_name=field_name,
+                    field_schema=models.PayloadSchemaType.KEYWORD,
+                )
+            except Exception:
+                pass
+
     def upsert_pages(self, pages_records: List[Dict[str, Any]]):
         """
         Upserts a batch of page records into Qdrant.
@@ -159,6 +169,42 @@ class QdrantVectorStore:
             )
 
         return hits
+
+    def list_documents(self, allowed_department_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+        """Lists unique indexed documents filtered by allowed_department_ids."""
+        scroll_filter = None
+        if allowed_department_ids is not None:
+            str_depts = [str(d) for d in allowed_department_ids]
+            scroll_filter = models.Filter(
+                must=[models.FieldCondition(key="department_id", match=models.MatchAny(any=str_depts))]
+            )
+
+        docs: Dict[str, Dict[str, Any]] = {}
+        offset = None
+        while True:
+            points, next_offset = self.client.scroll(
+                collection_name=self.collection_name,
+                scroll_filter=scroll_filter,
+                limit=256,
+                offset=offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+            for pt in points:
+                payload = pt.payload or {}
+                doc_id = payload.get("doc_id")
+                if doc_id and doc_id not in docs:
+                    docs[doc_id] = {
+                        "doc_id": doc_id,
+                        "doc_name": payload.get("doc_name", "document.pdf"),
+                        "department_id": payload.get("department_id") or "finance",
+                        "total_pages": payload.get("total_pages") or 0,
+                    }
+            if next_offset is None:
+                break
+            offset = next_offset
+
+        return sorted(docs.values(), key=lambda d: (d["doc_name"] or "").lower())
 
 
 vector_store = QdrantVectorStore()

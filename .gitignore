@@ -1,7 +1,11 @@
 .env
 .env.*
 !.env.example
-*.pyc
+.venv/
 __pycache__/
+*.pyc
 *.ipynb
 .DS_Store
+.pytest_cache/
+data/
+storage/

@@ -4,27 +4,42 @@ BitLens decouples **offline visual page indexing** from **low-latency online ret
 
 ---
 
-## 1. End-to-End Dataflow
+## 1. End-to-End Full-Stack Dataflow
 
 ```mermaid
 flowchart LR
-    subgraph Offline["1. Offline Ingestion (Async)"]
-        PDF["Financial PDF"] --> Render["Page Renderer<br/>(150–200 DPI JPEG)"]
-        Render --> R2[("Cloudflare R2<br/>Page Images")]
-        Render --> Modal1["Modal GPU Worker<br/>(ColQwen2.5 3B)"]
-        Modal1 --> Qdrant[("Qdrant Vector DB<br/>1-Bit RAM + FP32 Disk")]
-        Render --> Neon[("Neon Postgres<br/>Doc & Tenant Metadata")]
+    subgraph Entry["1. User & RBAC Entry"]
+        UI["Editorial Web UI<br/>(static/index.html)"] -->|"X-Role: finance | legal | executive"| Auth["RBAC Middleware<br/>(src/main.py)"]
+        UI -->|"POST /api/upload (202 Accepted)"| Auth
     end
 
-    subgraph Online["2. Online Query Path (<100ms Search)"]
-        User["User Query + Dept ID"] --> Modal2["Modal GPU<br/>Query Tokens"]
-        Modal2 --> Search["Qdrant MAX_SIM Search<br/>(8x Oversample + Rescore)"]
+    subgraph Ingest["2. Offline Async Ingestion"]
+        Auth -->|"BackgroundTasks + Job Registry"| Render["PDF Rasterizer<br/>(150 DPI JPEG)"]
+        Render -->|"24-Page RPC Chunks"| Modal1["Modal GPU Worker<br/>(ColQwen2.5 3B)"]
+    end
+
+    subgraph Persist["3. Neon / R2 / Qdrant Persistence"]
+        Render -->|"JPEG Bytes"| R2[("Cloudflare R2<br/>Page Images")]
+        Modal1 -->|"1-Bit RAM + FP32 Disk"| Qdrant[("Qdrant Vector DB<br/>MAX_SIM + ACLs")]
+        Render -.->|"Doc & Tenant Metadata"| Neon[("Neon / Payload<br/>Document Registry")]
+    end
+
+    subgraph Online["4. RBAC + Cache + Retriever + Gemini VLM"]
+        Auth -->|"GET / POST /api/query"| Cache{"QueryCache<br/>(LRU + 1h TTL)"}
+        Cache -->|"HIT (<10ms)"| Output
+        Cache -->|"MISS"| Modal2["Modal GPU<br/>Query Tokens"]
+        Modal2 --> Search["Qdrant MAX_SIM Search<br/>(ACL Filter + 8x Rescore)"]
         Qdrant -.-> Search
         Search --> Expand["Neighbor Expansion<br/>[N, N+1, N-1]"]
         Expand --> Fetch["Fetch Page Images"]
         R2 -.-> Fetch
         Fetch --> VLM["Gemini 2.5 Flash<br/>(High-Res Vision)"]
-        VLM --> Out["Grounded Answer<br/>+ [Page X] Citations"]
+        VLM -->|"Store in Cache"| Cache
+    end
+
+    subgraph Output["5. Split-Screen UI Output"]
+        VLM --> Synth["Left Pane: Grounded Answer<br/>+ Clickable [Page X] Pills"]
+        Fetch --> Insp["Right Pane: Visual Inspector<br/>+ /api/pages/{doc_id}/{page}"]
     end
 ```
 
@@ -35,25 +50,35 @@ flowchart LR
 ```mermaid
 sequenceDiagram
     actor User
-    participant API as FastAPI (app/main.py)
+    participant UI as Editorial Web UI (static/index.html)
+    participant API as FastAPI + RBAC (src/main.py)
+    participant Cache as QueryCache (src/cache.py)
     participant Enc as UnifiedColQwenEncoder (src/encoder.py)
     participant Modal as Modal GPU (src/modal_encoder.py)
     participant Qdrant as Qdrant Cloud (src/vector_store.py)
     participant R2 as Cloudflare R2 (src/storage.py)
     participant Gemini as Gemini 2.5 Flash (src/generator.py)
 
-    User->>API: POST /api/query (query, department_id)
-    API->>Enc: encode_query(query)
-    Enc->>Modal: encode_queries.remote([query])
-    Modal-->>Enc: query_multivector [num_tokens, 128] (FP32)
-    API->>Qdrant: query_points(MAX_SIM, filter=dept_id, oversampling=8.0, rescore=True)
-    Qdrant-->>API: Top-K seed hits (doc_id, page_num, score)
-    Note over API: Expand neighbors [N, N+1, N-1] & sort in reading order
-    API->>R2: Parallel fetch page JPEGs
-    R2-->>API: Page images (RGB)
-    API->>Gemini: generate_content(interleaved [Page X] + JPEGs, MEDIA_RESOLUTION_HIGH)
-    Gemini-->>API: Grounded answer + [Page X] tags
-    API-->>User: JSON response (answer, cited_pages, page_urls)
+    User->>UI: Select Role (Finance/Legal/Executive) & Ask Query
+    UI->>API: POST /api/query (X-Role, query, doc_id)
+    API->>Cache: get(role, dept_id, doc_id, normalized_query)
+    alt Cache Hit (<10ms)
+        Cache-->>API: Cached JSON response
+        API-->>UI: 200 OK (cache_hit: true)
+    else Cache Miss
+        API->>Enc: encode_query(query)
+        Enc->>Modal: encode_queries.remote([query])
+        Modal-->>Enc: query_multivector [num_tokens, 128] (FP32)
+        API->>Qdrant: query_points(MAX_SIM, filter=allowed_depts, oversampling=8.0, rescore=True)
+        Qdrant-->>API: Top-K seed hits (doc_id, page_num, score)
+        Note over API: Expand neighbors [N, N+1, N-1] & sort in reading order
+        API->>R2: Fetch page JPEGs
+        R2-->>API: Page images (RGB)
+        API->>Gemini: generate_content(interleaved [Page X] + JPEGs, MEDIA_RESOLUTION_HIGH)
+        Gemini-->>API: Grounded answer + [Page X] tags
+        API->>Cache: set(..., response)
+        API-->>UI: 200 OK (cache_hit: false, telemetry)
+    end
 ```
 
 ---
@@ -62,11 +87,14 @@ sequenceDiagram
 
 | Module | Responsibility | Key Implementation Details |
 | --- | --- | --- |
+| `src/main.py` | FastAPI app & RBAC | Enforces `X-Role` (`finance`, `legal`, `executive`), serves `static/index.html`, handles non-blocking `202 Accepted` PDF uploads with `BackgroundTasks`, exposes `GET /api/jobs/{job_id}`, `GET /api/documents`, `POST /api/query`, and `GET /api/pages/{doc_id}/{page_num}`. |
+| `src/cache.py` | Thread-safe query cache | `QueryCache` (LRU + 1-hour TTL) keyed by `(role, department_id, doc_id, normalized_query)` with `threading.RLock`, `stats()`, and automatic invalidation on new document indexing. |
 | `src/modal_encoder.py` | Serverless GPU inference | Runs `vidore/colqwen2.5-v0.2` on `["L4", "A10G", "L40S", "T4"]` with `enable_memory_snapshot=True`, persistent Hugging Face volume cache, `bfloat16`/`float16` precision, and `attention_mask` padding stripping. |
 | `src/encoder.py` | Encoder client & fallback | Serializes `PIL.Image` pages into JPEG bytes in `24`-page RPC chunks (`batch_size=8`) and automatically falls back to local Apple Silicon `MPS` or `CPU` if Modal is unreachable. |
 | `src/vector_store.py` | Multi-vector DB & quantization | Configures Qdrant with `MultiVectorComparator.MAX_SIM`, `hnsw_config(m=0)`, `on_disk=True` (`FP32`), `BinaryQuantization(always_ram=True)`, `UUID5` idempotent upserts, and pre-filtered `department_id` ACLs. |
 | `src/retriever.py` | Retrieval & table expansion | Keys candidates by `(doc_id, page_num)` to prevent cross-document collisions, prioritizes `(p_num + 1, p_num - 1)` for forward-spilling tables, and sorts pages in ascending order. |
 | `src/generator.py` | Grounded VLM synthesis | Interleaves explicit `--- Document \| Page X ---` headers and RGB images, sends `MEDIA_RESOLUTION_HIGH` + `thinking_budget=1024` to Gemini 2.5 Flash, and extracts `[Page X]` citations. |
+| `static/index.html` | Editorial split-screen UI | Swiss-precision editorial interface (`Instrument Serif`, `Inter`, `JetBrains Mono`) with RBAC role switcher, live 3-step upload progress bar, clickable `[Page X]` citation pills, and interactive page evidence inspector. |
 
 ---
 
