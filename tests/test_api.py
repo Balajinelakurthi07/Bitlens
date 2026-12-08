@@ -133,3 +133,73 @@ def test_page_image_endpoint():
         assert res.status_code == 200
         assert res.headers["content-type"].startswith("image/jpeg")
         assert res.content.startswith(b"\xff\xd8\xff")
+
+
+def test_auth_signup_login_me_and_strict_rbac():
+    # 1. Sign up a new Legal user (Neon unavailable -> automatic in-memory fallback)
+    with patch("src.main.settings.DATABASE_URL", None):
+        signup_res = client.post(
+            "/api/auth/signup",
+            json={
+                "full_name": "Alex Mercer",
+                "email": "alex.mercer@enterprise.ai",
+                "password": "StrongPassword123",
+                "department_id": "legal",
+            },
+        )
+        assert signup_res.status_code == 201
+        signup_data = signup_res.json()
+        token = signup_data["token"]
+        assert signup_data["user"]["department_id"] == "legal"
+        assert signup_data["user"]["allowed_department_ids"] == ["legal"]
+        assert '["legal"]' in signup_data["user"]["qdrant_acl_filter"]
+
+        # 2. Login with created credentials
+        login_res = client.post(
+            "/api/auth/login",
+            json={"email": "alex.mercer@enterprise.ai", "password": "StrongPassword123"},
+        )
+        assert login_res.status_code == 200
+        assert login_res.json()["user"]["email"] == "alex.mercer@enterprise.ai"
+
+        # 3. Demo login
+        demo_res = client.post("/api/auth/login", json={"demo_role": "finance"})
+        assert demo_res.status_code == 200
+        assert demo_res.json()["user"]["department_id"] == "finance"
+
+        # 4. /api/auth/me with Bearer token
+        me_res = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+        assert me_res.status_code == 200
+        assert me_res.json()["department_id"] == "legal"
+        assert me_res.json()["allowed_department_ids"] == ["legal"]
+
+        # 5. /api/documents returns authorized + locked restricted_documents
+        def fake_list_docs(allowed_department_ids=None):
+            all_docs = [
+                {"doc_id": "d-fin", "doc_name": "Apple_10K.pdf", "department_id": "finance", "total_pages": 10},
+                {"doc_id": "d-leg", "doc_name": "Merger_Review.pdf", "department_id": "legal", "total_pages": 22},
+            ]
+            if allowed_department_ids is None:
+                return all_docs
+            return [d for d in all_docs if d["department_id"] in allowed_department_ids]
+
+        with patch("src.main.vector_store.list_documents", side_effect=fake_list_docs):
+            docs_res = client.get("/api/documents", headers={"Authorization": f"Bearer {token}"})
+            assert docs_res.status_code == 200
+            docs_body = docs_res.json()
+            assert [d["doc_id"] for d in docs_body["authorized_documents"]] == ["d-leg"]
+            assert len(docs_body["restricted_documents"]) == 1
+            assert docs_body["restricted_documents"][0]["locked"] is True
+            assert docs_body["restricted_documents"][0]["required_department"] == "FINANCE"
+
+        # 6. /api/query enforces legal ACL and returns active_acl == "LEGAL"
+        query_cache.clear()
+        with patch("src.main.retriever.retrieve", return_value=[]):
+            q_res = client.post(
+                "/api/query",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"query": "Any pending litigation?"},
+            )
+            assert q_res.status_code == 200
+            assert q_res.json()["active_acl"] == "LEGAL"
+            assert q_res.json()["allowed_department_ids"] == ["legal"]

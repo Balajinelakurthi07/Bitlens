@@ -3,931 +3,1695 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BitLens — 01 // Visual Document Intelligence</title>
+  <title>BitLens — Orbital Telemetry Console</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap"
     rel="stylesheet"
   />
   <style>
     :root {
-      --bg: #F7F6F2;
-      --surface: #FFFFFF;
-      --surface-muted: #F1EFE9;
-      --ink: #111111;
-      --ink-secondary: #5C5B57;
-      --border: #E2E0D8;
-      --border-strong: #C9C6BC;
-      --sage: #2D6A4F;
-      --sage-bg: #EAF3EE;
-      --amber: #9A5B13;
-      --amber-bg: #FDF3E3;
-      --crimson: #9E2A2B;
-      --crimson-bg: #FBEAEA;
+      --bg: #0D0F12;
+      --surface: #13161B;
+      --surface-elevated: #181C22;
+      --surface-input: #0B0D10;
+      --border: #262B33;
+      --border-strong: #373E4A;
+      --text: #F3EFEA;
+      --text-muted: #949BA4;
+      --text-dim: #626973;
+      --terracotta: #E05A2B;
+      --terracotta-glow: rgba(224, 90, 43, 0.16);
+      --gold: #D99B26;
+      --gold-glow: rgba(217, 155, 38, 0.14);
+      --sage: #45A37E;
+      --sage-bg: rgba(69, 163, 126, 0.14);
+      --crimson: #E05252;
+      --crimson-bg: rgba(224, 82, 82, 0.14);
 
       --font-serif: "Instrument Serif", Georgia, serif;
       --font-sans: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
       --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
     }
 
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
 
     html, body {
       height: 100%;
       background: var(--bg);
-      color: var(--ink);
+      color: var(--text);
       font-family: var(--font-sans);
-      font-size: 14px;
-      line-height: 1.55;
+      font-size: 13.5px;
+      line-height: 1.5;
       -webkit-font-smoothing: antialiased;
     }
 
+    .hidden { display: none !important; }
+
+    /* ── App Shell ──────────────────────────────────────────────────────── */
     .app-shell {
       display: flex;
       flex-direction: column;
       height: 100vh;
       overflow: hidden;
+      background:
+        radial-gradient(circle at 18% 0%, rgba(224, 90, 43, 0.06), transparent 45%),
+        radial-gradient(circle at 88% 100%, rgba(217, 155, 38, 0.04), transparent 40%),
+        var(--bg);
     }
 
-    /* ── Top Architectural Header ───────────────────────────────────────── */
+    /* ── Top Navigation Bar ─────────────────────────────────────────────── */
     .topbar {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 16px;
-      padding: 12px 24px;
+      padding: 10px 20px;
       background: var(--surface);
       border-bottom: 1px solid var(--border);
       flex-shrink: 0;
-      flex-wrap: wrap;
     }
 
     .brand {
       display: flex;
-      align-items: baseline;
-      gap: 12px;
+      align-items: center;
+      gap: 11px;
+    }
+
+    .orbital-emblem {
+      width: 30px;
+      height: 30px;
+      flex-shrink: 0;
+    }
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
     }
 
     .brand-mark {
-      font-family: var(--font-serif);
-      font-size: 26px;
-      letter-spacing: 0.04em;
-      font-weight: 400;
-      line-height: 1;
-      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      color: var(--text);
+      line-height: 1.1;
     }
 
     .brand-sub {
       font-family: var(--font-mono);
-      font-size: 10.5px;
+      font-size: 9.5px;
       letter-spacing: 0.12em;
-      color: var(--ink-secondary);
+      color: var(--text-muted);
       text-transform: uppercase;
     }
 
-    .controls-row {
+    .nav-center {
       display: flex;
       align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
+      gap: 18px;
     }
 
-    /* RBAC Segmented Pill */
-    .rbac-group {
+    .view-tabs {
       display: inline-flex;
-      align-items: center;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      padding: 3px;
-      gap: 2px;
-    }
-
-    .rbac-label {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--ink-secondary);
-      padding: 0 8px 0 10px;
-    }
-
-    .rbac-btn {
-      border: none;
-      background: transparent;
-      color: var(--ink-secondary);
-      font-family: var(--font-sans);
-      font-size: 12px;
-      font-weight: 500;
-      padding: 5px 12px;
-      border-radius: 999px;
-      cursor: pointer;
-      transition: all 0.16s ease;
-    }
-
-    .rbac-btn:hover {
-      color: var(--ink);
-    }
-
-    .rbac-btn.active {
-      background: var(--ink);
-      color: #FFFFFF;
-    }
-
-    /* Document Scope Select */
-    .select-wrap {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      background: var(--bg);
+      background: var(--surface-input);
       border: 1px solid var(--border);
       border-radius: 6px;
-      padding: 0 10px;
-      height: 34px;
+      padding: 3px;
+      gap: 3px;
     }
 
-    .select-tag {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--ink-secondary);
-    }
-
-    select.doc-select,
-    select.dept-select {
+    .view-tab {
       border: none;
       background: transparent;
-      font-family: var(--font-sans);
-      font-size: 12.5px;
-      font-weight: 500;
-      color: var(--ink);
-      outline: none;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      padding: 5px 14px;
+      border-radius: 4px;
       cursor: pointer;
-      max-width: 240px;
+      transition: all 0.15s ease;
     }
 
-    /* Upload Trigger & Inline Stage Bar */
-    .upload-cluster {
+    .view-tab:hover { color: var(--text); }
+
+    .view-tab.active {
+      background: var(--surface-elevated);
+      color: var(--terracotta);
+      border: 1px solid rgba(224, 90, 43, 0.35);
+    }
+
+    .sys-telemetry {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.07em;
+      color: var(--text-dim);
+      text-transform: uppercase;
       display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .sys-telemetry .ok { color: var(--gold); }
+    .sys-telemetry .live { color: var(--sage); }
+
+    .nav-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .btn-ghost {
+      height: 32px;
+      padding: 0 14px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-strong);
+      border-radius: 5px;
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      transition: border-color 0.15s ease;
+    }
+
+    .btn-ghost:hover { border-color: var(--terracotta); }
+
+    .btn-primary-sm {
+      height: 32px;
+      padding: 0 14px;
+      background: var(--terracotta);
+      border: 1px solid var(--terracotta);
+      border-radius: 5px;
+      color: #FFFFFF;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .operator-pill {
+      display: inline-flex;
       align-items: center;
       gap: 8px;
-    }
-
-    .btn-upload {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      height: 34px;
-      padding: 0 14px;
-      background: var(--ink);
-      color: #FFFFFF;
-      border: 1px solid var(--ink);
+      height: 32px;
+      padding: 0 12px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-strong);
       border-radius: 6px;
-      font-family: var(--font-sans);
-      font-size: 12.5px;
-      font-weight: 500;
-      cursor: pointer;
-      transition: opacity 0.15s ease;
-    }
-
-    .btn-upload:hover {
-      opacity: 0.88;
-    }
-
-    .btn-upload:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-
-    .stage-bar {
-      display: none;
-      align-items: center;
-      gap: 6px;
-      padding: 5px 12px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 6px;
+      color: var(--text);
       font-family: var(--font-mono);
-      font-size: 10.5px;
-      letter-spacing: 0.04em;
-    }
-
-    .stage-bar.visible {
-      display: inline-flex;
-    }
-
-    .stage-step {
-      color: var(--ink-secondary);
-      opacity: 0.48;
-      transition: all 0.2s ease;
-    }
-
-    .stage-step.active {
-      color: var(--amber);
-      opacity: 1;
-      font-weight: 500;
-    }
-
-    .stage-step.done {
-      color: var(--sage);
-      opacity: 1;
-      font-weight: 500;
-    }
-
-    .stage-step.failed {
-      color: var(--crimson);
-      opacity: 1;
-    }
-
-    .stage-arrow {
-      color: var(--border-strong);
-    }
-
-    /* ── Split-Screen Workspace ─────────────────────────────────────────── */
-    .workspace {
-      display: grid;
-      grid-template-columns: 1.05fr 0.95fr;
-      flex: 1;
-      min-height: 0;
-    }
-
-    /* Left Pane: Inquiry & Synthesis */
-    .left-pane {
-      display: flex;
-      flex-direction: column;
-      border-right: 1px solid var(--border);
-      min-height: 0;
-      background: var(--bg);
-    }
-
-    .pane-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 12px 24px;
-      border-bottom: 1px solid var(--border);
-      background: var(--bg);
-      flex-shrink: 0;
-    }
-
-    .pane-title {
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      letter-spacing: 0.11em;
-      text-transform: uppercase;
-      color: var(--ink-secondary);
-    }
-
-    .acl-pill {
-      font-family: var(--font-mono);
-      font-size: 10px;
+      font-size: 11px;
       letter-spacing: 0.06em;
-      text-transform: uppercase;
-      padding: 2px 8px;
-      border-radius: 4px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      color: var(--ink);
+      cursor: pointer;
+      transition: border-color 0.15s ease;
     }
 
-    .chat-scroll {
+    .operator-pill:hover { border-color: var(--terracotta); }
+
+    .op-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--sage);
+      box-shadow: 0 0 6px var(--sage);
+    }
+
+    /* ── VIEW 1: Auth Gateway (#auth-view) ──────────────────────────────── */
+    #auth-view {
       flex: 1;
-      overflow-y: auto;
-      padding: 28px 24px;
       display: flex;
-      flex-direction: column;
-      gap: 20px;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      overflow-y: auto;
+      background-image:
+        linear-gradient(to right, rgba(38, 43, 51, 0.28) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(38, 43, 51, 0.28) 1px, transparent 1px);
+      background-size: 64px 64px;
     }
 
-    /* Empty State */
-    .empty-state {
-      margin: auto 0;
-      max-width: 560px;
+    .auth-card {
+      width: 100%;
+      max-width: 440px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(224, 90, 43, 0.12);
+      overflow: hidden;
     }
 
-    .empty-eyebrow {
+    .auth-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-input);
+    }
+
+    .auth-tab {
+      padding: 13px;
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      color: var(--text-muted);
       font-family: var(--font-mono);
-      font-size: 10.5px;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-      color: var(--ink-secondary);
-      margin-bottom: 10px;
+      font-size: 11.5px;
+      letter-spacing: 0.1em;
+      cursor: pointer;
     }
 
-    .empty-heading {
-      font-family: var(--font-serif);
-      font-size: 38px;
-      line-height: 1.1;
-      font-weight: 400;
-      letter-spacing: -0.01em;
-      margin-bottom: 12px;
-      color: var(--ink);
+    .auth-tab.active {
+      color: var(--text);
+      background: var(--surface);
+      border-bottom-color: var(--terracotta);
     }
 
-    .empty-copy {
-      font-size: 14px;
-      color: var(--ink-secondary);
+    .auth-body { padding: 24px 26px 26px; }
+
+    .auth-title {
+      font-family: var(--font-mono);
+      font-size: 15px;
+      letter-spacing: 0.08em;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+
+    .auth-sub {
+      font-size: 12.5px;
+      color: var(--text-muted);
       margin-bottom: 20px;
     }
 
-    .benchmark-pills {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 26px;
+    .field-group { margin-bottom: 14px; }
+
+    .field-label {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 6px;
     }
 
-    .bench-pill {
+    .field-input {
+      width: 100%;
+      height: 38px;
+      padding: 0 12px;
+      background: var(--surface-input);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      outline: none;
+    }
+
+    .field-input:focus { border-color: var(--terracotta); }
+
+    .dept-selector {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .dept-option {
+      height: 36px;
+      background: var(--surface-input);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .dept-option.active {
+      background: var(--terracotta-glow);
+      border-color: var(--terracotta);
+      color: var(--text);
+    }
+
+    .btn-submit-auth {
+      width: 100%;
+      height: 40px;
+      margin-top: 8px;
+      background: var(--terracotta);
+      border: none;
+      border-radius: 5px;
+      color: #FFFFFF;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      cursor: pointer;
+    }
+
+    .btn-submit-auth:hover { filter: brightness(1.08); }
+
+    .auth-divider {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 18px 0 14px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+    }
+
+    .auth-divider::before,
+    .auth-divider::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+
+    .btn-demo {
+      width: 100%;
+      padding: 11px 14px;
+      background: var(--gold-glow);
+      border: 1px solid rgba(217, 155, 38, 0.55);
+      border-radius: 6px;
+      color: var(--gold);
       font-family: var(--font-mono);
       font-size: 11px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      color: var(--ink);
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      transition: background 0.15s ease;
     }
 
-    .starter-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
+    .btn-demo:hover { background: rgba(217, 155, 38, 0.22); }
+
+    .auth-error {
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 4px;
+      background: var(--crimson-bg);
+      border: 1px solid rgba(224, 82, 82, 0.4);
+      color: #F7B4B4;
+      font-family: var(--font-mono);
+      font-size: 11px;
     }
 
-    .starter-card {
-      text-align: left;
+    /* ── VIEW 2: Operator Profile & Vault (#profile-view) ───────────────── */
+    #profile-view {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px;
+    }
+
+    .profile-grid {
+      max-width: 1240px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 0.9fr 1.1fr;
+      gap: 20px;
+    }
+
+    .panel-card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 12px 16px;
-      cursor: pointer;
-      transition: border-color 0.15s ease, transform 0.15s ease;
+      padding: 20px 22px;
+    }
+
+    .panel-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      letter-spacing: 0.1em;
+      color: var(--text);
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+
+    .panel-sub {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      margin-bottom: 18px;
+    }
+
+    .operator-hero {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 16px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      margin-bottom: 18px;
+    }
+
+    .avatar-monogram {
+      width: 56px;
+      height: 56px;
+      border-radius: 6px;
+      background: linear-gradient(135deg, var(--terracotta), var(--gold));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-serif);
+      font-size: 26px;
+      color: #FFFFFF;
+      flex-shrink: 0;
+    }
+
+    .op-name {
+      font-family: var(--font-serif);
+      font-size: 26px;
+      line-height: 1.1;
+      color: var(--text);
+    }
+
+    .op-meta {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .clearance-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+
+    .clearance-badge {
+      padding: 9px 10px;
+      border-radius: 5px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.06em;
+      text-align: center;
+      border: 1px solid var(--border);
+      background: var(--surface-input);
+      color: var(--text-dim);
+    }
+
+    .clearance-badge.granted {
+      background: var(--terracotta-glow);
+      border-color: var(--terracotta);
+      color: var(--gold);
+      font-weight: 600;
+    }
+
+    .acl-preview-box {
+      padding: 14px;
+      background: var(--surface-input);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text);
+      margin-bottom: 16px;
+    }
+
+    .acl-preview-sub {
+      margin-top: 6px;
+      font-size: 10px;
+      color: var(--text-dim);
+      letter-spacing: 0.06em;
+    }
+
+    .vault-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .vault-item {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-    }
-
-    .starter-card:hover {
-      border-color: var(--ink);
-      transform: translateY(-1px);
-    }
-
-    .starter-text {
-      font-size: 13.5px;
-      font-weight: 500;
-      color: var(--ink);
-    }
-
-    .starter-arrow {
-      font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--ink-secondary);
-    }
-
-    /* Chat Messages */
-    .msg-user {
-      align-self: flex-end;
-      max-width: 82%;
-      background: var(--ink);
-      color: #FFFFFF;
-      padding: 11px 16px;
-      border-radius: 10px 10px 2px 10px;
-      font-size: 13.5px;
-    }
-
-    .msg-assistant {
-      background: var(--surface);
+      padding: 12px 14px;
+      background: var(--surface-elevated);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 18px 20px;
-      box-shadow: 0 1px 2px rgba(17, 17, 17, 0.03);
+      border-radius: 6px;
     }
 
-    .msg-answer {
-      font-size: 14px;
-      line-height: 1.65;
-      color: var(--ink);
+    .vault-item.locked {
+      background: var(--surface-input);
+      opacity: 0.62;
+    }
+
+    .vault-doc-name {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      color: var(--text);
+    }
+
+    .vault-doc-meta {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .btn-inspect {
+      padding: 7px 12px;
+      background: var(--terracotta);
+      border: none;
+      border-radius: 4px;
+      color: #FFFFFF;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      letter-spacing: 0.06em;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .locked-tag {
+      padding: 6px 10px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-dim);
+      white-space: nowrap;
+    }
+
+    /* ── VIEW 3: Telemetry Console (#console-view) ──────────────────────── */
+    #console-view {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 410px 1fr;
+      min-height: 0;
+    }
+
+    /* Left Dock */
+    .console-dock {
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--border);
+      background: var(--surface);
+      min-height: 0;
+    }
+
+    .dock-section {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .dock-label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .dept-pills {
+      display: flex;
+      gap: 6px;
+    }
+
+    .dept-pill {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 3px 8px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--surface-input);
+      color: var(--text-dim);
+    }
+
+    .dept-pill.active {
+      border-color: var(--terracotta);
+      background: var(--terracotta-glow);
+      color: var(--terracotta);
+    }
+
+    /* Ingestion Dropzone + Stage Bar */
+    .upload-dropzone {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 12px;
+      border: 1px dashed var(--border-strong);
+      border-radius: 6px;
+      background: var(--surface-input);
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      cursor: pointer;
+      transition: border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .upload-dropzone:hover {
+      border-color: var(--terracotta);
+      color: var(--text);
+    }
+
+    .stage-progress {
+      margin-top: 8px;
+      display: none;
+    }
+
+    .stage-progress.visible { display: block; }
+
+    .stage-track {
+      height: 4px;
+      background: var(--surface-input);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 5px;
+    }
+
+    .stage-fill {
+      height: 100%;
+      width: 25%;
+      background: linear-gradient(90deg, var(--terracotta), var(--gold));
+      transition: width 0.3s ease;
+    }
+
+    .stage-labels {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: var(--text-dim);
+    }
+
+    .stage-labels .active { color: var(--gold); }
+    .stage-labels .done { color: var(--sage); }
+
+    /* Authorized Filings List */
+    .filings-list {
+      max-height: 132px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .filing-btn {
+      width: 100%;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 9px;
+      background: var(--surface-input);
+      border: 1px solid transparent;
+      border-radius: 4px;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .filing-btn:hover { color: var(--text); border-color: var(--border); }
+
+    .filing-btn.active {
+      background: var(--terracotta-glow);
+      border-color: rgba(224, 90, 43, 0.5);
+      color: var(--text);
+    }
+
+    /* Grounded Inquiry & Synthesis Chat */
+    .chat-panel {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .chat-stream {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .empty-console {
+      margin: auto 0;
+    }
+
+    .empty-console-title {
+      font-family: var(--font-serif);
+      font-size: 26px;
+      line-height: 1.12;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .empty-console-sub {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin-bottom: 12px;
+    }
+
+    .starter-chip {
+      width: 100%;
+      text-align: left;
+      padding: 8px 10px;
+      margin-bottom: 6px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .starter-chip:hover { border-color: var(--terracotta); }
+
+    .bubble-user {
+      align-self: flex-end;
+      max-width: 88%;
+      padding: 9px 12px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px 8px 2px 8px;
+      font-size: 12.5px;
+      color: var(--text);
+    }
+
+    .bubble-ai {
+      padding: 12px 14px;
+      background: var(--surface-input);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
+    .bubble-ai-text {
+      font-size: 13px;
+      line-height: 1.6;
+      color: var(--text);
       white-space: pre-wrap;
     }
 
     .cite-pill {
       display: inline-flex;
       align-items: center;
-      gap: 3px;
-      background: var(--ink);
+      padding: 1px 6px;
+      margin: 0 2px;
+      background: var(--terracotta);
       color: #FFFFFF;
       border: none;
-      border-radius: 4px;
-      padding: 1px 7px;
-      margin: 0 2px;
+      border-radius: 3px;
       font-family: var(--font-mono);
-      font-size: 10.5px;
-      font-weight: 500;
+      font-size: 10px;
+      font-weight: 600;
       letter-spacing: 0.04em;
       cursor: pointer;
-      vertical-align: baseline;
-      transition: opacity 0.15s ease, transform 0.12s ease;
     }
 
-    .cite-pill:hover {
-      opacity: 0.85;
-      transform: translateY(-1px);
-    }
+    .cite-pill:hover { filter: brightness(1.12); }
 
     .cite-pill.active {
-      background: var(--sage);
+      background: var(--gold);
+      color: #0D0F12;
     }
 
-    .telemetry-footer {
-      margin-top: 14px;
-      padding-top: 10px;
+    .telemetry-line {
+      margin-top: 10px;
+      padding-top: 8px;
       border-top: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
       display: flex;
       flex-wrap: wrap;
-      align-items: center;
-      gap: 10px;
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      letter-spacing: 0.04em;
-      color: var(--ink-secondary);
+      gap: 8px;
     }
 
-    .cache-badge {
-      padding: 1px 6px;
-      border-radius: 3px;
-      font-weight: 500;
-    }
+    .cache-tag.hit { color: var(--sage); }
+    .cache-tag.miss { color: var(--gold); }
 
-    .cache-badge.hit {
-      background: var(--sage-bg);
-      color: var(--sage);
-    }
-
-    .cache-badge.miss {
-      background: var(--amber-bg);
-      color: var(--amber);
-    }
-
-    /* Composer */
-    .composer-wrap {
-      padding: 14px 24px 18px;
+    .composer {
+      padding: 12px 16px;
       border-top: 1px solid var(--border);
+      display: flex;
+      gap: 8px;
       background: var(--surface);
       flex-shrink: 0;
     }
 
-    .composer-form {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 6px 8px 6px 14px;
-      transition: border-color 0.15s ease;
-    }
-
-    .composer-form:focus-within {
-      border-color: var(--ink);
-    }
-
-    .composer-input {
+    .composer input {
       flex: 1;
-      border: none;
-      background: transparent;
+      height: 36px;
+      padding: 0 12px;
+      background: var(--surface-input);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--text);
       font-family: var(--font-sans);
-      font-size: 13.5px;
-      color: var(--ink);
+      font-size: 12.5px;
       outline: none;
-      min-height: 28px;
     }
 
-    .composer-send {
-      height: 32px;
+    .composer input:focus { border-color: var(--terracotta); }
+
+    .composer button {
+      height: 36px;
       padding: 0 16px;
+      background: var(--terracotta);
       border: none;
-      border-radius: 6px;
-      background: var(--ink);
+      border-radius: 5px;
       color: #FFFFFF;
       font-family: var(--font-mono);
       font-size: 11px;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
+      font-weight: 600;
+      letter-spacing: 0.08em;
       cursor: pointer;
     }
 
-    .composer-send:disabled {
-      opacity: 0.4;
-      cursor: not-allowed;
-    }
+    .composer button:disabled { opacity: 0.45; cursor: not-allowed; }
 
-    /* ── Right Pane: Visual Evidence Inspector ──────────────────────────── */
-    .right-pane {
+    /* Right Evidence Canvas + Filmstrip */
+    .evidence-stage {
       display: flex;
       flex-direction: column;
       min-height: 0;
-      background: var(--surface-muted);
+      background: var(--bg);
     }
 
-    .inspector-bar {
+    .evidence-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 10px 20px;
-      border-bottom: 1px solid var(--border);
+      padding: 10px 18px;
       background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 11px;
       flex-shrink: 0;
-      flex-wrap: wrap;
     }
 
-    .inspector-doc-meta {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      min-width: 0;
-    }
-
-    .inspector-doc-title {
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--ink);
+    .evidence-title {
+      color: var(--text);
+      letter-spacing: 0.06em;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      max-width: 220px;
     }
 
-    .match-badge {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-      padding: 2px 8px;
+    .evidence-badge {
+      padding: 3px 8px;
       border-radius: 4px;
+      font-size: 10px;
+      letter-spacing: 0.06em;
+      background: var(--terracotta-glow);
+      border: 1px solid rgba(224, 90, 43, 0.45);
+      color: var(--gold);
       white-space: nowrap;
     }
 
-    .match-badge.direct {
-      background: var(--sage-bg);
-      color: var(--sage);
+    .evidence-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 18px;
+      background: var(--surface-elevated);
+      border-bottom: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      flex-shrink: 0;
     }
 
-    .match-badge.neighbor {
-      background: var(--amber-bg);
-      color: var(--amber);
-    }
-
-    .match-badge.browse {
-      background: var(--bg);
-      color: var(--ink-secondary);
-      border: 1px solid var(--border);
-    }
-
-    .inspector-controls {
+    .tool-group {
       display: flex;
       align-items: center;
       gap: 6px;
     }
 
-    .insp-btn {
-      height: 28px;
-      padding: 0 10px;
-      border: 1px solid var(--border);
+    .tool-btn {
+      height: 26px;
+      padding: 0 9px;
       background: var(--surface);
-      color: var(--ink);
-      border-radius: 5px;
+      border: 1px solid var(--border-strong);
+      border-radius: 4px;
+      color: var(--text);
       font-family: var(--font-mono);
-      font-size: 11px;
+      font-size: 10.5px;
       cursor: pointer;
     }
 
-    .insp-btn:hover:not(:disabled) {
-      border-color: var(--ink);
-    }
+    .tool-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .tool-btn:hover:not(:disabled) { border-color: var(--terracotta); }
 
-    .insp-btn:disabled {
-      opacity: 0.35;
-      cursor: not-allowed;
-    }
-
-    .page-counter {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--ink-secondary);
-      padding: 0 6px;
-    }
-
-    .inspector-canvas {
+    .evidence-viewport {
       flex: 1;
       overflow: auto;
-      padding: 24px;
+      padding: 20px;
       display: flex;
       align-items: flex-start;
       justify-content: center;
     }
 
-    .inspector-empty {
+    .evidence-empty {
       margin: auto;
       text-align: center;
-      max-width: 340px;
-      color: var(--ink-secondary);
+      max-width: 380px;
+      color: var(--text-muted);
     }
 
-    .inspector-empty-title {
+    .evidence-empty h2 {
       font-family: var(--font-serif);
-      font-size: 26px;
-      color: var(--ink);
+      font-size: 28px;
+      color: var(--text);
+      font-weight: 400;
       margin-bottom: 6px;
     }
 
-    .page-frame {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 8px;
-      box-shadow: 0 8px 24px rgba(17, 17, 17, 0.06);
-      max-width: 100%;
-      transition: max-width 0.2s ease;
+    .canvas-frame {
+      background: #FFFFFF;
+      border: 1px solid var(--border-strong);
+      border-radius: 4px;
+      padding: 6px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+      max-width: 780px;
+      width: 100%;
+      transition: width 0.2s ease, max-width 0.2s ease;
     }
 
-    .page-frame.zoomed {
+    .canvas-frame.zoomed {
       max-width: none;
-      width: 145%;
+      width: 135%;
     }
 
-    .page-frame img {
+    .canvas-frame img {
       display: block;
       width: 100%;
       height: auto;
-      border-radius: 3px;
     }
 
-    .loading-dots {
+    /* Bottom Page Thumbnail Filmstrip */
+    .filmstrip-bar {
+      height: 98px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 8px 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      overflow-x: auto;
+      flex-shrink: 0;
+    }
+
+    .filmstrip-empty {
       font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--ink-secondary);
+      font-size: 10.5px;
+      color: var(--text-dim);
+      margin: 0 auto;
     }
 
-    @media (max-width: 960px) {
-      .workspace {
-        grid-template-columns: 1fr;
-        grid-template-rows: 1fr 1fr;
-      }
-      .left-pane {
-        border-right: none;
-        border-bottom: 1px solid var(--border);
-      }
+    .thumb-card {
+      position: relative;
+      height: 78px;
+      min-width: 58px;
+      border-radius: 4px;
+      border: 1px solid var(--border-strong);
+      background: #FFFFFF;
+      overflow: hidden;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: transform 0.14s ease, border-color 0.14s ease;
+    }
+
+    .thumb-card:hover { transform: translateY(-2px); border-color: var(--gold); }
+
+    .thumb-card.active {
+      border: 2px solid var(--terracotta);
+      box-shadow: 0 0 0 2px rgba(224, 90, 43, 0.28);
+    }
+
+    .thumb-card img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .thumb-label {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: rgba(13, 15, 18, 0.86);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 9px;
+      text-align: center;
+      padding: 2px 0;
+    }
+
+    .thumb-card.active .thumb-label {
+      background: var(--terracotta);
+      color: #FFFFFF;
+      font-weight: 600;
+    }
+
+    @media (max-width: 980px) {
+      #console-view { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+      .profile-grid { grid-template-columns: 1fr; }
+      .sys-telemetry { display: none; }
     }
   </style>
 </head>
 <body>
   <div class="app-shell">
-    <!-- Top Architectural Header Bar -->
+    <!-- Top Navigation Bar -->
     <header class="topbar">
       <div class="brand">
-        <span class="brand-mark">BITLENS</span>
-        <span class="brand-sub">01 // VISUAL DOCUMENT INTELLIGENCE</span>
+        <svg class="orbital-emblem" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+          <circle cx="20" cy="20" r="17" stroke="#373E4A" stroke-width="1.2" />
+          <ellipse cx="20" cy="20" rx="17" ry="7" transform="rotate(-24 20 20)" stroke="#D99B26" stroke-width="1.2" />
+          <circle cx="20" cy="20" r="5" fill="#E05A2B" />
+        </svg>
+        <div class="brand-text">
+          <span class="brand-mark">BITLENS</span>
+          <span class="brand-sub">01 // VISUAL DOCUMENT INTELLIGENCE</span>
+        </div>
       </div>
 
-      <div class="controls-row">
-        <!-- RBAC Role Switcher -->
-        <div class="rbac-group" role="group" aria-label="RBAC Role Switcher">
-          <span class="rbac-label">ACL</span>
-          <button class="rbac-btn active" data-role="finance">Finance</button>
-          <button class="rbac-btn" data-role="legal">Legal</button>
-          <button class="rbac-btn" data-role="executive">Executive</button>
+      <div class="nav-center">
+        <div id="viewTabs" class="view-tabs hidden">
+          <button class="view-tab active" data-view="console">CONSOLE</button>
+          <button class="view-tab" data-view="profile">PROFILE &amp; CLEARANCE</button>
         </div>
-
-        <!-- Document Scope Selector -->
-        <div class="select-wrap">
-          <span class="select-tag">Scope</span>
-          <select id="docScopeSelect" class="doc-select" aria-label="Document Scope">
-            <option value="">All Authorized Filings</option>
-          </select>
+        <div class="sys-telemetry">
+          <span>SYSTEM: <span class="live">ACTIVE</span></span>
+          <span>•</span>
+          <span>QDRANT 1-BIT BQ: <span class="ok">ONLINE (32x)</span></span>
+          <span>•</span>
+          <span>ENCODER: <span class="ok">COLQWEN2.5</span></span>
         </div>
+      </div>
 
-        <!-- Live Upload Trigger + Department Tag + Inline Stage Bar -->
-        <div class="upload-cluster">
-          <div class="select-wrap">
-            <span class="select-tag">Dept</span>
-            <select id="uploadDeptSelect" class="dept-select" aria-label="Upload Department">
-              <option value="finance">Finance</option>
-              <option value="legal">Legal</option>
-              <option value="executive">Executive</option>
-            </select>
-          </div>
-
-          <input id="pdfFileInput" type="file" accept=".pdf,application/pdf" hidden />
-          <button id="uploadTriggerBtn" class="btn-upload" type="button">+ Upload PDF</button>
-
-          <div id="uploadStageBar" class="stage-bar" aria-live="polite">
-            <span id="stageRender" class="stage-step">01 Render</span>
-            <span class="stage-arrow">→</span>
-            <span id="stageEncode" class="stage-step">02 GPU Encode</span>
-            <span class="stage-arrow">→</span>
-            <span id="stageIndex" class="stage-step">03 1-Bit Index</span>
-          </div>
+      <div class="nav-right">
+        <div id="signedOutActions">
+          <button id="topSignInBtn" class="btn-ghost" type="button">SIGN IN</button>
+          <button id="topSignUpBtn" class="btn-primary-sm" type="button">SIGN UP</button>
+        </div>
+        <div id="signedInActions" class="hidden" style="display:flex; align-items:center; gap:8px;">
+          <button id="operatorPillBtn" class="operator-pill" type="button">
+            <span class="op-dot"></span>
+            <span id="operatorPillText">BALAJI N. • FINANCE</span>
+          </button>
+          <button id="signOutBtn" class="btn-ghost" type="button">SIGN OUT</button>
         </div>
       </div>
     </header>
 
-    <!-- Main Split-Screen Workspace -->
-    <main class="workspace">
-      <!-- Left Pane: Financial Inquiry & Grounded Synthesis -->
-      <section class="left-pane">
-        <div class="pane-header">
-          <span class="pane-title">02 // Grounded Inquiry &amp; Synthesis</span>
-          <span id="aclStatusPill" class="acl-pill">ROLE: FINANCE</span>
+    <!-- VIEW 1: Dedicated Sign In & Sign Up Screen -->
+    <section id="auth-view">
+      <div class="auth-card">
+        <div class="auth-tabs">
+          <button id="authTabLogin" class="auth-tab active" type="button">SIGN IN</button>
+          <button id="authTabSignup" class="auth-tab" type="button">CREATE ACCOUNT</button>
         </div>
 
-        <div id="chatScroll" class="chat-scroll">
-          <div id="emptyState" class="empty-state">
-            <div class="empty-eyebrow">Zero-OCR Late Interaction Engine</div>
-            <h1 class="empty-heading">Precision visual intelligence for complex filings.</h1>
-            <p class="empty-copy">
-              Queries are encoded into multi-vector visual patches, matched against 1-bit quantized Qdrant
-              indexes with RBAC pre-filtering, and synthesized directly from high-resolution page screenshots.
-            </p>
+        <div class="auth-body">
+          <h1 id="authHeading" class="auth-title">AUTHENTICATE // ACCESS GATEWAY</h1>
+          <p id="authSub" class="auth-sub">Enter credentials or launch an authorized demo clearance session.</p>
 
-            <div class="benchmark-pills">
-              <span class="bench-pill">0.792 NDCG@5 TAT-DQA</span>
-              <span class="bench-pill">32x Binary RAM</span>
-              <span class="bench-pill">85.7% Recall@5</span>
+          <form id="authForm">
+            <div id="fullNameGroup" class="field-group hidden">
+              <label class="field-label" for="authFullName">Full Name</label>
+              <input id="authFullName" class="field-input" type="text" placeholder="Balaji Nelakurthi" />
             </div>
 
-            <div class="starter-list">
-              <button class="starter-card" type="button" data-prompt="What were the total revenues, gross profit, and operating margin in the most recent quarter?">
-                <span class="starter-text">What were the total revenues, gross profit, and operating margin in the most recent quarter?</span>
-                <span class="starter-arrow">↗</span>
-              </button>
-              <button class="starter-card" type="button" data-prompt="Summarize the key balance sheet cash, debt, and liquidity metrics with exact page citations.">
-                <span class="starter-text">Summarize the key balance sheet cash, debt, and liquidity metrics with exact page citations.</span>
-                <span class="starter-arrow">↗</span>
-              </button>
-              <button class="starter-card" type="button" data-prompt="What material legal contingencies, regulatory risks, or commitments are disclosed in the footnotes?">
-                <span class="starter-text">What material legal contingencies, regulatory risks, or commitments are disclosed in the footnotes?</span>
-                <span class="starter-arrow">↗</span>
-              </button>
+            <div class="field-group">
+              <label class="field-label" for="authEmail">Work Email</label>
+              <input id="authEmail" class="field-input" type="email" placeholder="balaji.nelakurthi@enterprise.ai" required />
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="authPassword">Password</label>
+              <input id="authPassword" class="field-input" type="password" placeholder="••••••••••••" required />
+            </div>
+
+            <div id="deptSelectorGroup" class="field-group hidden">
+              <label class="field-label">Department Clearance Selector</label>
+              <div class="dept-selector">
+                <button type="button" class="dept-option active" data-dept="finance">FINANCE</button>
+                <button type="button" class="dept-option" data-dept="legal">LEGAL</button>
+                <button type="button" class="dept-option" data-dept="executive">EXECUTIVE</button>
+              </div>
+            </div>
+
+            <button id="authSubmitBtn" class="btn-submit-auth" type="submit">SIGN IN &amp; ENTER CONSOLE →</button>
+          </form>
+
+          <div class="auth-divider">OR</div>
+
+          <button id="demoFinanceBtn" class="btn-demo" type="button">
+            ONE-CLICK DEMO ACCESS (FINANCE ANALYST)
+          </button>
+
+          <div id="authError" class="auth-error hidden"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: Operator Profile & Department Vault Screen -->
+    <section id="profile-view" class="hidden">
+      <div class="profile-grid">
+        <!-- Left Panel: Operator Profile & RBAC Clearance -->
+        <div class="panel-card">
+          <div class="panel-eyebrow">02 // OPERATOR PROFILE &amp; RBAC CLEARANCE</div>
+          <div class="panel-sub">USER AUTHENTICATION &amp; ZERO-TRUST ACCESS CONTROL POLICY</div>
+
+          <div class="operator-hero">
+            <div id="profMonogram" class="avatar-monogram">BN</div>
+            <div>
+              <div id="profName" class="op-name">Balaji Nelakurthi</div>
+              <div id="profEmail" class="op-meta">balaji.nelakurthi@enterprise.ai</div>
+              <div id="profRoleTitle" class="op-meta" style="color: var(--gold);">Senior Financial Analyst</div>
+            </div>
+          </div>
+
+          <div class="panel-sub" style="margin-bottom:8px;">DEPARTMENT CLEARANCE LEVELS</div>
+          <div id="profClearanceRow" class="clearance-row">
+            <div class="clearance-badge granted">FINANCE — GRANTED</div>
+            <div class="clearance-badge">LEGAL — LOCKED</div>
+            <div class="clearance-badge">EXECUTIVE — LOCKED</div>
+          </div>
+
+          <div class="panel-sub" style="margin-bottom:8px;">QDRANT ACL FILTER RULE PREVIEW</div>
+          <div class="acl-preview-box">
+            <div id="profAclFilter">must: department_id IN ["finance"]</div>
+            <div id="profAclMeta" class="acl-preview-sub">TENANT SCOPE: FINANCE • ENFORCEMENT: STRICT</div>
+          </div>
+        </div>
+
+        <!-- Right Panel: Authorized Documents in Department -->
+        <div class="panel-card">
+          <div class="panel-eyebrow">03 // AUTHORIZED DOCUMENTS IN YOUR DEPARTMENT</div>
+          <div id="profVaultSub" class="panel-sub">ACCESS LEVEL: FINANCE</div>
+
+          <div id="vaultList" class="vault-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: Main Telemetry Console -->
+    <main id="console-view" class="hidden">
+      <!-- Left Dock -->
+      <aside class="console-dock">
+        <div class="dock-section">
+          <div class="dock-label">
+            <span id="dockOpName">OPERATOR: BALAJI NELAKURTHI</span>
+            <span id="dockOpDept" style="color: var(--terracotta);">FINANCE</span>
+          </div>
+          <div id="dockDeptPills" class="dept-pills">
+            <span class="dept-pill active">FINANCE</span>
+            <span class="dept-pill">LEGAL</span>
+            <span class="dept-pill">EXECUTIVE</span>
+          </div>
+        </div>
+
+        <div class="dock-section">
+          <div class="dock-label">
+            <span>DOCUMENT INGESTION</span>
+            <span id="uploadDeptLabel" style="color: var(--gold);">DEPT: FINANCE</span>
+          </div>
+          <input id="pdfFileInput" type="file" accept=".pdf,application/pdf" hidden />
+          <div id="uploadDropzone" class="upload-dropzone" role="button" tabindex="0">
+            + DROP OR SELECT FINANCIAL PDF
+          </div>
+          <div id="stageProgress" class="stage-progress">
+            <div class="stage-track"><div id="stageFill" class="stage-fill"></div></div>
+            <div class="stage-labels">
+              <span id="stRender">01 RENDER</span>
+              <span id="stEncode">02 GPU ENCODE</span>
+              <span id="stIndex">03 1-BIT INDEX</span>
             </div>
           </div>
         </div>
 
-        <div class="composer-wrap">
-          <form id="queryForm" class="composer-form">
+        <div class="dock-section">
+          <div class="dock-label">
+            <span>AUTHORIZED FILINGS</span>
+            <span id="filingsCount">0 DOCS</span>
+          </div>
+          <div id="filingsList" class="filings-list"></div>
+        </div>
+
+        <div class="chat-panel">
+          <div id="chatStream" class="chat-stream">
+            <div id="emptyConsole" class="empty-console">
+              <div class="empty-console-title">Grounded Inquiry &amp; Synthesis</div>
+              <p class="empty-console-sub">
+                Late-interaction ColQwen2.5 retrieval across authorized 1-bit Qdrant filings with Gemini vision synthesis.
+              </p>
+              <button class="starter-chip" type="button" data-prompt="What were the total revenues, gross profit, and operating margin in the most recent quarter?">
+                Compare quarterly revenue, gross profit, and operating margin ↗
+              </button>
+              <button class="starter-chip" type="button" data-prompt="Summarize cash, debt, and liquidity metrics with exact page citations.">
+                Summarize balance sheet cash, debt, and liquidity metrics ↗
+              </button>
+              <button class="starter-chip" type="button" data-prompt="What key risks, commitments, or footnotes are highlighted in the report?">
+                Extract material commitments, risks, and footnotes ↗
+              </button>
+            </div>
+          </div>
+
+          <form id="queryForm" class="composer">
             <input
               id="queryInput"
-              class="composer-input"
               type="text"
               placeholder="Ask across authorized filings (tables, charts, footnotes)..."
               autocomplete="off"
               required
             />
-            <button id="sendBtn" class="composer-send" type="submit">Query</button>
+            <button id="sendBtn" type="submit">SEND</button>
           </form>
         </div>
-      </section>
+      </aside>
 
-      <!-- Right Pane: Visual Evidence Inspector -->
-      <section class="right-pane">
-        <div class="inspector-bar">
-          <div class="inspector-doc-meta">
-            <span id="inspectorDocTitle" class="inspector-doc-title">No page selected</span>
-            <span id="inspectorMatchBadge" class="match-badge browse" style="display:none;">Direct MAX_SIM Hit</span>
+      <!-- Right Evidence Canvas -->
+      <section class="evidence-stage">
+        <div class="evidence-header">
+          <span id="evidenceTitle" class="evidence-title">02 // EVIDENCE INSPECTION — NO PAGE SELECTED</span>
+          <span id="evidenceBadge" class="evidence-badge hidden">CITED EVIDENCE • PAGE 01</span>
+        </div>
+
+        <div class="evidence-toolbar">
+          <div class="tool-group">
+            <button id="zoomOutBtn" class="tool-btn" type="button" disabled>−</button>
+            <span id="zoomLabel" style="color:var(--text-muted); padding:0 4px;">100%</span>
+            <button id="zoomInBtn" class="tool-btn" type="button" disabled>+</button>
+            <button id="fitPageBtn" class="tool-btn" type="button" disabled>FIT TO PAGE</button>
           </div>
-
-          <div class="inspector-controls">
-            <button id="prevPageBtn" class="insp-btn" type="button" disabled>Prev</button>
-            <span id="pageCounter" class="page-counter">Page — of —</span>
-            <button id="nextPageBtn" class="insp-btn" type="button" disabled>Next</button>
-            <button id="zoomToggleBtn" class="insp-btn" type="button" disabled>Zoom +</button>
+          <div class="tool-group">
+            <button id="prevPageBtn" class="tool-btn" type="button" disabled>&lt; PREV</button>
+            <span id="pageCounter" style="color:var(--text-muted); padding:0 6px;">PAGE — OF —</span>
+            <button id="nextPageBtn" class="tool-btn" type="button" disabled>NEXT &gt;</button>
           </div>
         </div>
 
-        <div id="inspectorCanvas" class="inspector-canvas">
-          <div id="inspectorEmpty" class="inspector-empty">
-            <div class="inspector-empty-title">Visual Evidence Inspector</div>
-            <p>Submit a query or click any inline <code>[PAGE X]</code> citation badge to inspect the exact source page screenshot.</p>
+        <div id="evidenceViewport" class="evidence-viewport">
+          <div id="evidenceEmpty" class="evidence-empty">
+            <h2>Visual Evidence Canvas</h2>
+            <p>Ask a question or click any <code>[PAGE X ↗]</code> citation pill to pull up the exact source page and thumbnail filmstrip.</p>
           </div>
-          <div id="pageFrame" class="page-frame" style="display:none;">
-            <img id="inspectorImg" alt="Cited document page preview" />
+          <div id="canvasFrame" class="canvas-frame hidden">
+            <img id="canvasImg" alt="Evidence page screenshot" />
           </div>
+        </div>
+
+        <div id="filmstripBar" class="filmstrip-bar">
+          <span class="filmstrip-empty">PAGE THUMBNAIL FILMSTRIP WILL APPEAR HERE WHEN A DOCUMENT OR CITATION IS LOADED</span>
         </div>
       </section>
     </main>
   </div>
 
   <script>
+    const TOKEN_KEY = "bitlens_token";
+    const USER_KEY = "bitlens_user";
+
     const state = {
-      role: "finance",
-      documents: [],
+      token: localStorage.getItem(TOKEN_KEY) || null,
+      user: JSON.parse(localStorage.getItem(USER_KEY) || "null"),
+      authMode: "login", // "login" | "signup"
+      signupDept: "finance",
+      activeView: "console", // "console" | "profile"
+      authorizedDocs: [],
+      restrictedDocs: [],
       selectedDocId: "",
-      retrievedMap: new Map(), // page_num -> page metadata
-      currentPage: null,       // { doc_id, doc_name, page_num, total_pages, is_matched, score }
+      retrievedMap: new Map(),
+      currentPage: null,
       zoomed: false,
       pollTimer: null,
     };
 
-    const rbacButtons = document.querySelectorAll(".rbac-btn");
-    const docScopeSelect = document.getElementById("docScopeSelect");
-    const uploadDeptSelect = document.getElementById("uploadDeptSelect");
-    const pdfFileInput = document.getElementById("pdfFileInput");
-    const uploadTriggerBtn = document.getElementById("uploadTriggerBtn");
-    const uploadStageBar = document.getElementById("uploadStageBar");
-    const stageRender = document.getElementById("stageRender");
-    const stageEncode = document.getElementById("stageEncode");
-    const stageIndex = document.getElementById("stageIndex");
-    const aclStatusPill = document.getElementById("aclStatusPill");
+    // DOM Elements
+    const authView = document.getElementById("auth-view");
+    const profileView = document.getElementById("profile-view");
+    const consoleView = document.getElementById("console-view");
+    const viewTabs = document.getElementById("viewTabs");
+    const signedOutActions = document.getElementById("signedOutActions");
+    const signedInActions = document.getElementById("signedInActions");
+    const operatorPillText = document.getElementById("operatorPillText");
 
-    const chatScroll = document.getElementById("chatScroll");
-    const emptyState = document.getElementById("emptyState");
+    const authTabLogin = document.getElementById("authTabLogin");
+    const authTabSignup = document.getElementById("authTabSignup");
+    const fullNameGroup = document.getElementById("fullNameGroup");
+    const deptSelectorGroup = document.getElementById("deptSelectorGroup");
+    const authHeading = document.getElementById("authHeading");
+    const authSubmitBtn = document.getElementById("authSubmitBtn");
+    const authForm = document.getElementById("authForm");
+    const authError = document.getElementById("authError");
+    const demoFinanceBtn = document.getElementById("demoFinanceBtn");
+
+    const filingsList = document.getElementById("filingsList");
+    const filingsCount = document.getElementById("filingsCount");
+    const vaultList = document.getElementById("vaultList");
+    const chatStream = document.getElementById("chatStream");
+    const emptyConsole = document.getElementById("emptyConsole");
     const queryForm = document.getElementById("queryForm");
     const queryInput = document.getElementById("queryInput");
     const sendBtn = document.getElementById("sendBtn");
 
-    const inspectorDocTitle = document.getElementById("inspectorDocTitle");
-    const inspectorMatchBadge = document.getElementById("inspectorMatchBadge");
+    const evidenceTitle = document.getElementById("evidenceTitle");
+    const evidenceBadge = document.getElementById("evidenceBadge");
+    const evidenceEmpty = document.getElementById("evidenceEmpty");
+    const canvasFrame = document.getElementById("canvasFrame");
+    const canvasImg = document.getElementById("canvasImg");
+    const filmstripBar = document.getElementById("filmstripBar");
+    const pageCounter = document.getElementById("pageCounter");
     const prevPageBtn = document.getElementById("prevPageBtn");
     const nextPageBtn = document.getElementById("nextPageBtn");
-    const zoomToggleBtn = document.getElementById("zoomToggleBtn");
-    const pageCounter = document.getElementById("pageCounter");
-    const inspectorEmpty = document.getElementById("inspectorEmpty");
-    const pageFrame = document.getElementById("pageFrame");
-    const inspectorImg = document.getElementById("inspectorImg");
+    const zoomInBtn = document.getElementById("zoomInBtn");
+    const zoomOutBtn = document.getElementById("zoomOutBtn");
+    const fitPageBtn = document.getElementById("fitPageBtn");
+    const zoomLabel = document.getElementById("zoomLabel");
 
-    // ── RBAC & Document Scope ──────────────────────────────────────────────
+    const pdfFileInput = document.getElementById("pdfFileInput");
+    const uploadDropzone = document.getElementById("uploadDropzone");
+    const stageProgress = document.getElementById("stageProgress");
+    const stageFill = document.getElementById("stageFill");
+    const stRender = document.getElementById("stRender");
+    const stEncode = document.getElementById("stEncode");
+    const stIndex = document.getElementById("stIndex");
+
+    function authHeaders() {
+      const headers = {};
+      if (state.token) headers["Authorization"] = `Bearer ${state.token}`;
+      if (state.user?.department_id) headers["X-Role"] = state.user.department_id;
+      return headers;
+    }
+
+    function initials(name) {
+      const parts = (name || "OP").trim().split(/\s+/);
+      return parts.slice(0, 2).map((p) => p[0]?.toUpperCase() || "").join("");
+    }
+
+    function shortName(name) {
+      const parts = (name || "Operator").trim().split(/\s+/);
+      if (parts.length === 1) return parts[0].toUpperCase();
+      return `${parts[0].toUpperCase()} ${parts[1][0].toUpperCase()}.`;
+    }
+
+    // ── Auth Mode Switching ────────────────────────────────────────────────
+    function setAuthMode(mode) {
+      state.authMode = mode;
+      authError.classList.add("hidden");
+      authTabLogin.classList.toggle("active", mode === "login");
+      authTabSignup.classList.toggle("active", mode === "signup");
+      fullNameGroup.classList.toggle("hidden", mode === "login");
+      deptSelectorGroup.classList.toggle("hidden", mode === "login");
+      authHeading.textContent = mode === "login" ? "AUTHENTICATE // ACCESS GATEWAY" : "CREATE OPERATOR CLEARANCE";
+      authSubmitBtn.textContent = mode === "login" ? "SIGN IN & ENTER CONSOLE →" : "CREATE ACCOUNT & ENTER CONSOLE →";
+    }
+
+    authTabLogin.addEventListener("click", () => setAuthMode("login"));
+    authTabSignup.addEventListener("click", () => setAuthMode("signup"));
+    document.getElementById("topSignInBtn").addEventListener("click", () => setAuthMode("login"));
+    document.getElementById("topSignUpBtn").addEventListener("click", () => setAuthMode("signup"));
+
+    document.querySelectorAll(".dept-option").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".dept-option").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.signupDept = btn.dataset.dept;
+      });
+    });
+
+    async function completeAuth(token, user) {
+      state.token = token;
+      state.user = user;
+      localStorage.setItem(TOKEN_KEY, token);
+      localStorage.setItem(USER_KEY, JSON.stringify(user));
+      await enterAuthenticatedApp();
+    }
+
+    authForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      authError.classList.add("hidden");
+
+      const email = document.getElementById("authEmail").value.trim();
+      const password = document.getElementById("authPassword").value;
+      const fullName = document.getElementById("authFullName").value.trim();
+
+      try {
+        const endpoint = state.authMode === "signup" ? "/api/auth/signup" : "/api/auth/login";
+        const payload =
+          state.authMode === "signup"
+            ? { full_name: fullName || "Operator", email, password, department_id: state.signupDept }
+            : { email, password };
+
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Authentication failed");
+        await completeAuth(data.token, data.user);
+      } catch (err) {
+        authError.textContent = err.message;
+        authError.classList.remove("hidden");
+      }
+    });
+
+    demoFinanceBtn.addEventListener("click", async () => {
+      authError.classList.add("hidden");
+      try {
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ demo_role: "finance" }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Demo login failed");
+        await completeAuth(data.token, data.user);
+      } catch (err) {
+        authError.textContent = err.message;
+        authError.classList.remove("hidden");
+      }
+    });
+
+    document.getElementById("signOutBtn").addEventListener("click", () => {
+      state.token = null;
+      state.user = null;
+      state.selectedDocId = "";
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(USER_KEY);
+      showSignedOut();
+    });
+
+    // ── View Switching ─────────────────────────────────────────────────────
+    function switchView(viewName) {
+      state.activeView = viewName;
+      consoleView.classList.toggle("hidden", viewName !== "console");
+      profileView.classList.toggle("hidden", viewName !== "profile");
+      document.querySelectorAll(".view-tab").forEach((t) => {
+        t.classList.toggle("active", t.dataset.view === viewName);
+      });
+    }
+
+    document.querySelectorAll(".view-tab").forEach((t) => {
+      t.addEventListener("click", () => switchView(t.dataset.view));
+    });
+    document.getElementById("operatorPillBtn").addEventListener("click", () => switchView("profile"));
+
+    function showSignedOut() {
+      authView.classList.remove("hidden");
+      profileView.classList.add("hidden");
+      consoleView.classList.add("hidden");
+      viewTabs.classList.add("hidden");
+      signedOutActions.classList.remove("hidden");
+      signedInActions.classList.add("hidden");
+    }
+
+    async function enterAuthenticatedApp() {
+      authView.classList.add("hidden");
+      viewTabs.classList.remove("hidden");
+      signedOutActions.classList.add("hidden");
+      signedInActions.classList.remove("hidden");
+
+      renderOperatorUI();
+      switchView("console");
+      await loadDocuments();
+    }
+
+    function renderOperatorUI() {
+      const u = state.user;
+      if (!u) return;
+      const dept = (u.department_id || "finance").toUpperCase();
+      const allowed = u.allowed_department_ids || [u.department_id || "finance"];
+
+      operatorPillText.textContent = `${shortName(u.full_name)} • ${dept}`;
+      document.getElementById("dockOpName").textContent = `OPERATOR: ${(u.full_name || "").toUpperCase()}`;
+      document.getElementById("dockOpDept").textContent = dept;
+      document.getElementById("uploadDeptLabel").textContent = `DEPT: ${dept}`;
+
+      document.getElementById("dockDeptPills").innerHTML = ["finance", "legal", "executive"]
+        .map((d) => `<span class="dept-pill ${allowed.includes(d) ? "active" : ""}">${d.toUpperCase()}</span>`)
+        .join("");
+
+      // Profile View
+      document.getElementById("profMonogram").textContent = initials(u.full_name);
+      document.getElementById("profName").textContent = u.full_name;
+      document.getElementById("profEmail").textContent = u.email;
+      document.getElementById("profRoleTitle").textContent = u.role_title || "Operator";
+      document.getElementById("profVaultSub").textContent = `ACCESS LEVEL: ${dept}`;
+      document.getElementById("profAclFilter").textContent = u.qdrant_acl_filter || `must: department_id IN ${JSON.stringify(allowed)}`;
+      document.getElementById("profAclMeta").textContent = `TENANT SCOPE: ${dept} • ENFORCEMENT: STRICT`;
+
+      document.getElementById("profClearanceRow").innerHTML = ["finance", "legal", "executive"]
+        .map((d) => {
+          const ok = allowed.includes(d);
+          return `<div class="clearance-badge ${ok ? "granted" : ""}">${d.toUpperCase()} — ${ok ? "GRANTED" : "LOCKED"}</div>`;
+        })
+        .join("");
+    }
+
+    // ── Documents & Vault Rendering ────────────────────────────────────────
     async function loadDocuments() {
       try {
-        const res = await fetch("/api/documents", {
-          headers: { "X-Role": state.role },
-        });
-        if (!res.ok) throw new Error("Failed to load documents");
-        const data = await res.json();
-        state.documents = data.documents || [];
-
-        const prevSelection = state.selectedDocId;
-        docScopeSelect.innerHTML = '<option value="">All Authorized Filings</option>';
-        for (const doc of state.documents) {
-          const opt = document.createElement("option");
-          opt.value = doc.doc_id;
-          opt.textContent = `${doc.doc_name} (${doc.total_pages}p · ${doc.department_id})`;
-          docScopeSelect.appendChild(opt);
+        const res = await fetch("/api/documents", { headers: authHeaders() });
+        if (res.status === 401) {
+          showSignedOut();
+          return;
         }
-
-        const stillVisible = state.documents.some((d) => d.doc_id === prevSelection);
-        state.selectedDocId = stillVisible ? prevSelection : "";
-        docScopeSelect.value = state.selectedDocId;
+        const data = await res.json();
+        state.authorizedDocs = data.authorized_documents || data.documents || [];
+        state.restrictedDocs = data.restricted_documents || [];
+        renderFilingsDock();
+        renderVaultList();
       } catch (err) {
-        console.error("Error loading documents:", err);
+        console.error("Failed to load documents:", err);
       }
     }
 
-    rbacButtons.forEach((btn) => {
-      btn.addEventListener("click", () => {
-        rbacButtons.forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        state.role = btn.dataset.role;
-        aclStatusPill.textContent = `ROLE: ${state.role.toUpperCase()}`;
-        loadDocuments();
+    function renderFilingsDock() {
+      filingsCount.textContent = `${state.authorizedDocs.length} DOCS`;
+      filingsList.innerHTML = "";
+
+      const allBtn = document.createElement("button");
+      allBtn.type = "button";
+      allBtn.className = `filing-btn ${state.selectedDocId === "" ? "active" : ""}`;
+      allBtn.innerHTML = `<span>All Authorized Filings</span><span>${state.authorizedDocs.length}</span>`;
+      allBtn.addEventListener("click", () => {
+        state.selectedDocId = "";
+        renderFilingsDock();
       });
-    });
+      filingsList.appendChild(allBtn);
 
-    docScopeSelect.addEventListener("change", (e) => {
-      state.selectedDocId = e.target.value;
-    });
+      for (const doc of state.authorizedDocs) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `filing-btn ${state.selectedDocId === doc.doc_id ? "active" : ""}`;
+        btn.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${doc.doc_name}</span><span>${doc.total_pages}p</span>`;
+        btn.addEventListener("click", () => {
+          state.selectedDocId = doc.doc_id;
+          renderFilingsDock();
+          openPageInInspector({
+            doc_id: doc.doc_id,
+            doc_name: doc.doc_name,
+            page_num: 1,
+            total_pages: doc.total_pages,
+            is_matched: null,
+          });
+        });
+        filingsList.appendChild(btn);
+      }
+    }
 
-    // ── Live Async PDF Upload & 3-Step Stage Bar ───────────────────────────
-    uploadTriggerBtn.addEventListener("click", () => pdfFileInput.click());
+    function renderVaultList() {
+      vaultList.innerHTML = "";
 
-    function setStageUI(stage, infoText) {
-      uploadStageBar.classList.add("visible");
-      [stageRender, stageEncode, stageIndex].forEach((el) => {
-        el.classList.remove("active", "done", "failed");
-      });
+      if (state.authorizedDocs.length === 0 && state.restrictedDocs.length === 0) {
+        vaultList.innerHTML = '<div class="vault-doc-meta">No filings indexed yet. Upload a PDF from the Console dock.</div>';
+        return;
+      }
 
+      for (const doc of state.authorizedDocs) {
+        const row = document.createElement("div");
+        row.className = "vault-item";
+        row.innerHTML = `
+          <div>
+            <div class="vault-doc-name">${doc.doc_name}</div>
+            <div class="vault-doc-meta">${doc.total_pages} Pages • ${(doc.department_id || "").toUpperCase()} • AUTHORIZED</div>
+          </div>
+        `;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn-inspect";
+        btn.textContent = "INSPECT IN CONSOLE";
+        btn.addEventListener("click", () => {
+          state.selectedDocId = doc.doc_id;
+          renderFilingsDock();
+          switchView("console");
+          openPageInInspector({
+            doc_id: doc.doc_id,
+            doc_name: doc.doc_name,
+            page_num: 1,
+            total_pages: doc.total_pages,
+            is_matched: null,
+          });
+        });
+        row.appendChild(btn);
+        vaultList.appendChild(row);
+      }
+
+      for (const doc of state.restrictedDocs) {
+        const row = document.createElement("div");
+        row.className = "vault-item locked";
+        row.innerHTML = `
+          <div>
+            <div class="vault-doc-name">${doc.doc_name}</div>
+            <div class="vault-doc-meta">${doc.total_pages} Pages • ${doc.required_department} • RESTRICTED</div>
+          </div>
+          <span class="locked-tag">ACCESS LOCKED: REQUIRES ${doc.required_department} CLEARANCE</span>
+        `;
+        vaultList.appendChild(row);
+      }
+    }
+
+    // ── Async PDF Upload ───────────────────────────────────────────────────
+    uploadDropzone.addEventListener("click", () => pdfFileInput.click());
+
+    function setUploadStage(stage, extra = "") {
+      stageProgress.classList.add("visible");
+      [stRender, stEncode, stIndex].forEach((el) => el.classList.remove("active", "done"));
       if (stage === "rendering") {
-        stageRender.classList.add("active");
+        stageFill.style.width = "30%";
+        stRender.classList.add("active");
       } else if (stage === "encoding") {
-        stageRender.classList.add("done");
-        stageEncode.classList.add("active");
+        stageFill.style.width = "65%";
+        stRender.classList.add("done");
+        stEncode.classList.add("active");
       } else if (stage === "indexing") {
-        stageRender.classList.add("done");
-        stageEncode.classList.add("done");
-        stageIndex.classList.add("active");
+        stageFill.style.width = "90%";
+        stRender.classList.add("done");
+        stEncode.classList.add("done");
+        stIndex.classList.add("active");
       } else if (stage === "ready") {
-        stageRender.classList.add("done");
-        stageEncode.classList.add("done");
-        stageIndex.classList.add("done");
-        stageIndex.textContent = infoText ? `03 Indexed (${infoText})` : "03 1-Bit Index";
-      } else if (stage === "failed") {
-        stageIndex.classList.add("failed");
-        stageIndex.textContent = "Failed";
+        stageFill.style.width = "100%";
+        stRender.classList.add("done");
+        stEncode.classList.add("done");
+        stIndex.classList.add("done");
+        stIndex.textContent = extra ? `03 INDEXED (${extra})` : "03 READY";
       }
     }
 
@@ -935,29 +1699,27 @@
       const file = pdfFileInput.files[0];
       if (!file) return;
 
+      const dept = state.user?.department_id || "finance";
       const formData = new FormData();
       formData.append("file", file);
-      formData.append("department_id", uploadDeptSelect.value);
+      formData.append("department_id", dept);
 
-      stageIndex.textContent = "03 1-Bit Index";
-      setStageUI("rendering");
-      uploadTriggerBtn.disabled = true;
+      stIndex.textContent = "03 1-BIT INDEX";
+      setUploadStage("rendering");
 
       try {
         const res = await fetch("/api/upload", {
           method: "POST",
-          headers: { "X-Role": state.role },
+          headers: authHeaders(),
           body: formData,
         });
         if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.detail || "Upload failed");
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Upload failed");
         }
         const job = await res.json();
         pollJob(job.job_id);
       } catch (err) {
-        setStageUI("failed");
-        uploadTriggerBtn.disabled = false;
         console.error(err);
       } finally {
         pdfFileInput.value = "";
@@ -974,56 +1736,92 @@
           if (job.stage === "ready") {
             clearInterval(state.pollTimer);
             state.pollTimer = null;
-            setStageUI("ready", `${job.total_pages}p · ${job.elapsed_s}s`);
-            uploadTriggerBtn.disabled = false;
+            setUploadStage("ready", `${job.total_pages}p · ${job.elapsed_s}s`);
             await loadDocuments();
           } else if (job.stage === "failed") {
             clearInterval(state.pollTimer);
             state.pollTimer = null;
-            setStageUI("failed");
-            uploadTriggerBtn.disabled = false;
           } else {
-            setStageUI(job.stage);
+            setUploadStage(job.stage);
           }
         } catch (err) {
-          console.error("Job polling error:", err);
+          console.error(err);
         }
       }, 900);
     }
 
-    // ── Visual Evidence Inspector ──────────────────────────────────────────
-    function openPageInInspector(pageMeta) {
+    // ── Evidence Canvas & Bottom Filmstrip ─────────────────────────────────
+    function renderFilmstrip(pageMeta) {
+      filmstripBar.innerHTML = "";
+      if (!pageMeta || !pageMeta.doc_id) return;
+
+      const total = Math.max(pageMeta.total_pages || pageMeta.page_num, pageMeta.page_num);
+      const start = Math.max(1, pageMeta.page_num - 4);
+      const end = Math.min(total, start + 8);
+
+      for (let p = start; p <= end; p++) {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = `thumb-card ${p === pageMeta.page_num ? "active" : ""}`;
+        card.dataset.page = String(p);
+        card.innerHTML = `
+          <img src="/api/pages/${encodeURIComponent(pageMeta.doc_id)}/${p}" loading="lazy" alt="Page ${p}" />
+          <span class="thumb-label">PG ${String(p).padStart(2, "0")}</span>
+        `;
+        card.addEventListener("click", () => {
+          const known = state.retrievedMap.get(`${pageMeta.doc_id}:${p}`);
+          openPageInInspector(
+            known || {
+              doc_id: pageMeta.doc_id,
+              doc_name: pageMeta.doc_name,
+              page_num: p,
+              total_pages: total,
+              is_matched: null,
+            }
+          );
+        });
+        filmstripBar.appendChild(card);
+        if (p === pageMeta.page_num) {
+          requestAnimationFrame(() => card.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" }));
+        }
+      }
+    }
+
+    function openPageInInspector(pageMeta, isCitationClick = false) {
       if (!pageMeta || !pageMeta.doc_id || !pageMeta.page_num) return;
       state.currentPage = pageMeta;
 
-      inspectorEmpty.style.display = "none";
-      pageFrame.style.display = "block";
-      inspectorImg.src = `/api/pages/${encodeURIComponent(pageMeta.doc_id)}/${pageMeta.page_num}`;
+      evidenceEmpty.classList.add("hidden");
+      canvasFrame.classList.remove("hidden");
+      canvasImg.src = `/api/pages/${encodeURIComponent(pageMeta.doc_id)}/${pageMeta.page_num}`;
 
-      inspectorDocTitle.textContent = pageMeta.doc_name || "Document";
+      const pgStr = String(pageMeta.page_num).padStart(2, "0");
       const total = pageMeta.total_pages || pageMeta.page_num;
-      pageCounter.textContent = `Page ${pageMeta.page_num} of ${total}`;
+      evidenceTitle.textContent = `02 // EVIDENCE INSPECTION — ${pageMeta.doc_name || "DOCUMENT"} — PAGE ${pgStr}`;
+      pageCounter.textContent = `PAGE ${pgStr} OF ${total}`;
 
-      inspectorMatchBadge.style.display = "inline-block";
-      inspectorMatchBadge.classList.remove("direct", "neighbor", "browse");
-      if (pageMeta.is_matched === true) {
-        inspectorMatchBadge.classList.add("direct");
-        inspectorMatchBadge.textContent = "Direct MAX_SIM Hit";
+      evidenceBadge.classList.remove("hidden");
+      if (isCitationClick) {
+        evidenceBadge.textContent = `CITED EVIDENCE • PAGE ${pgStr}`;
+      } else if (pageMeta.is_matched === true) {
+        evidenceBadge.textContent = `DIRECT MAX_SIM HIT // SCORE ${Number(pageMeta.score || 0).toFixed(2)}`;
       } else if (pageMeta.is_matched === false) {
-        inspectorMatchBadge.classList.add("neighbor");
-        inspectorMatchBadge.textContent = "Neighbor Context [N±1]";
+        evidenceBadge.textContent = `NEIGHBOR CONTEXT [N±1] • PAGE ${pgStr}`;
       } else {
-        inspectorMatchBadge.classList.add("browse");
-        inspectorMatchBadge.textContent = "Page Inspector";
+        evidenceBadge.textContent = `CITED EVIDENCE • PAGE ${pgStr}`;
       }
 
       prevPageBtn.disabled = pageMeta.page_num <= 1;
-      nextPageBtn.disabled = total ? pageMeta.page_num >= total : false;
-      zoomToggleBtn.disabled = false;
+      nextPageBtn.disabled = pageMeta.page_num >= total;
+      zoomInBtn.disabled = false;
+      zoomOutBtn.disabled = false;
+      fitPageBtn.disabled = false;
 
       document.querySelectorAll(".cite-pill").forEach((pill) => {
         pill.classList.toggle("active", Number(pill.dataset.page) === pageMeta.page_num);
       });
+
+      renderFilmstrip(pageMeta);
     }
 
     function navigateInspector(delta) {
@@ -1031,30 +1829,37 @@
       const targetNum = state.currentPage.page_num + delta;
       const total = state.currentPage.total_pages || 9999;
       if (targetNum < 1 || targetNum > total) return;
-
       const known = state.retrievedMap.get(`${state.currentPage.doc_id}:${targetNum}`);
-      if (known) {
-        openPageInInspector(known);
-      } else {
-        openPageInInspector({
+      openPageInInspector(
+        known || {
           doc_id: state.currentPage.doc_id,
           doc_name: state.currentPage.doc_name,
           page_num: targetNum,
           total_pages: state.currentPage.total_pages,
           is_matched: null,
-        });
-      }
+        }
+      );
     }
 
     prevPageBtn.addEventListener("click", () => navigateInspector(-1));
     nextPageBtn.addEventListener("click", () => navigateInspector(1));
-    zoomToggleBtn.addEventListener("click", () => {
-      state.zoomed = !state.zoomed;
-      pageFrame.classList.toggle("zoomed", state.zoomed);
-      zoomToggleBtn.textContent = state.zoomed ? "Zoom −" : "Zoom +";
+    zoomInBtn.addEventListener("click", () => {
+      state.zoomed = true;
+      canvasFrame.classList.add("zoomed");
+      zoomLabel.textContent = "135%";
+    });
+    zoomOutBtn.addEventListener("click", () => {
+      state.zoomed = false;
+      canvasFrame.classList.remove("zoomed");
+      zoomLabel.textContent = "100%";
+    });
+    fitPageBtn.addEventListener("click", () => {
+      state.zoomed = false;
+      canvasFrame.classList.remove("zoomed");
+      zoomLabel.textContent = "100%";
     });
 
-    // ── Chat Inquiry & Grounded Synthesis ──────────────────────────────────
+    // ── Chat Inquiry & Live Citation Pull-Up ───────────────────────────────
     function renderAnswerWithCitations(container, answerText, retrievedPages) {
       const pageLookup = new Map();
       for (const p of retrievedPages || []) {
@@ -1074,14 +1879,14 @@
         pill.type = "button";
         pill.className = "cite-pill";
         pill.dataset.page = String(pageNum);
-        pill.textContent = `PAGE ${String(pageNum).padStart(2, "0")} ↗`;
+        pill.textContent = `[PAGE ${String(pageNum).padStart(2, "0")} ↗]`;
         pill.addEventListener("click", () => {
           const target =
             pageLookup.get(pageNum) ||
             (retrievedPages && retrievedPages[0]
               ? { ...retrievedPages[0], page_num: pageNum, is_matched: null }
               : null);
-          if (target) openPageInInspector(target);
+          if (target) openPageInInspector(target, true);
         });
         container.appendChild(pill);
         lastIdx = regex.lastIndex;
@@ -1092,63 +1897,23 @@
       }
     }
 
-    function appendUserMessage(text) {
-      if (emptyState) emptyState.style.display = "none";
-      const div = document.createElement("div");
-      div.className = "msg-user";
-      div.textContent = text;
-      chatScroll.appendChild(div);
-      chatScroll.scrollTop = chatScroll.scrollHeight;
-    }
-
-    function appendLoadingCard() {
-      const card = document.createElement("div");
-      card.className = "msg-assistant";
-      card.innerHTML = '<div class="loading-dots">Encoding visual query &amp; scanning 1-bit Qdrant index...</div>';
-      chatScroll.appendChild(card);
-      chatScroll.scrollTop = chatScroll.scrollHeight;
-      return card;
-    }
-
-    function renderAssistantCard(card, data) {
-      card.innerHTML = "";
-      const answerEl = document.createElement("div");
-      answerEl.className = "msg-answer";
-      renderAnswerWithCitations(answerEl, data.answer || "", data.retrieved_pages || []);
-      card.appendChild(answerEl);
-
-      const footer = document.createElement("div");
-      footer.className = "telemetry-footer";
-      const cacheClass = data.cache_hit ? "hit" : "miss";
-      const cacheLabel = data.cache_hit ? "HIT" : "MISS";
-      footer.innerHTML = `
-        <span>SEARCH: ${Number(data.search_ms ?? 0).toFixed(1)} ms</span>
-        <span>•</span>
-        <span>VLM: ${Number(data.vlm_s ?? 0).toFixed(2)}s</span>
-        <span>•</span>
-        <span>CACHE: <span class="cache-badge ${cacheClass}">${cacheLabel}</span></span>
-        <span>•</span>
-        <span>ACL: ${data.acl_scope || state.role.toUpperCase()}</span>
-      `;
-      card.appendChild(footer);
-
-      const pages = data.retrieved_pages || [];
-      if (pages.length > 0) {
-        const cited = data.cited_pages || [];
-        const firstTarget =
-          (cited.length > 0 && pages.find((p) => p.page_num === cited[0])) || pages[0];
-        openPageInInspector(firstTarget);
-      }
-
-      chatScroll.scrollTop = chatScroll.scrollHeight;
-    }
-
     async function submitQuery(promptText) {
       const q = promptText.trim();
       if (!q) return;
 
-      appendUserMessage(q);
-      const loadingCard = appendLoadingCard();
+      if (emptyConsole) emptyConsole.classList.add("hidden");
+
+      const userBubble = document.createElement("div");
+      userBubble.className = "bubble-user";
+      userBubble.textContent = q;
+      chatStream.appendChild(userBubble);
+
+      const aiBubble = document.createElement("div");
+      aiBubble.className = "bubble-ai";
+      aiBubble.innerHTML = '<div class="bubble-ai-text" style="color:var(--text-muted);font-family:var(--font-mono);font-size:11px;">SCANNING 1-BIT QDRANT INDEX &amp; SYNTHESIZING...</div>';
+      chatStream.appendChild(aiBubble);
+      chatStream.scrollTop = chatStream.scrollHeight;
+
       sendBtn.disabled = true;
 
       try {
@@ -1156,7 +1921,7 @@
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "X-Role": state.role,
+            ...authHeaders(),
           },
           body: JSON.stringify({
             query: q,
@@ -1165,14 +1930,40 @@
           }),
         });
         const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.detail || "Query failed");
+        if (!res.ok) throw new Error(data.detail || "Query failed");
+
+        aiBubble.innerHTML = "";
+        const textEl = document.createElement("div");
+        textEl.className = "bubble-ai-text";
+        renderAnswerWithCitations(textEl, data.answer || "", data.retrieved_pages || []);
+        aiBubble.appendChild(textEl);
+
+        const tel = document.createElement("div");
+        tel.className = "telemetry-line";
+        const hitCls = data.cache_hit ? "hit" : "miss";
+        tel.innerHTML = `
+          <span>SEARCH: ${Number(data.search_ms ?? 0).toFixed(1)} ms</span>
+          <span>•</span>
+          <span>VLM: ${Number(data.vlm_s ?? 0).toFixed(2)}s</span>
+          <span>•</span>
+          <span>CACHE: <span class="cache-tag ${hitCls}">${data.cache_hit ? "HIT" : "MISS"}</span></span>
+          <span>•</span>
+          <span>ACL: ${data.active_acl || data.acl_scope || "FINANCE"}</span>
+        `;
+        aiBubble.appendChild(tel);
+
+        const pages = data.retrieved_pages || [];
+        if (pages.length > 0) {
+          const cited = data.cited_pages || [];
+          const firstCited =
+            (cited.length > 0 && pages.find((p) => p.page_num === cited[0])) || pages[0];
+          openPageInInspector(firstCited, cited.length > 0);
         }
-        renderAssistantCard(loadingCard, data);
       } catch (err) {
-        loadingCard.innerHTML = `<div class="msg-answer">Error: ${err.message}</div>`;
+        aiBubble.innerHTML = `<div class="bubble-ai-text" style="color:#F7B4B4;">Error: ${err.message}</div>`;
       } finally {
         sendBtn.disabled = false;
+        chatStream.scrollTop = chatStream.scrollHeight;
       }
     }
 
@@ -1183,14 +1974,28 @@
       submitQuery(q);
     });
 
-    document.querySelectorAll(".starter-card").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        submitQuery(btn.dataset.prompt);
-      });
+    document.querySelectorAll(".starter-chip").forEach((btn) => {
+      btn.addEventListener("click", () => submitQuery(btn.dataset.prompt));
     });
 
-    // Initial boot
-    loadDocuments();
+    // ── Boot / Session Restore ─────────────────────────────────────────────
+    (async function init() {
+      if (state.token && state.user) {
+        try {
+          const res = await fetch("/api/auth/me", { headers: authHeaders() });
+          if (res.ok) {
+            const data = await res.json();
+            state.user = data.user;
+            localStorage.setItem(USER_KEY, JSON.stringify(state.user));
+            await enterAuthenticatedApp();
+            return;
+          }
+        } catch (err) {
+          console.warn("Session restore failed:", err);
+        }
+      }
+      showSignedOut();
+    })();
   </script>
 </body>
 </html>

@@ -13,6 +13,10 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    # Database (Neon Postgres, optional - falls back to in-memory store)
+    DATABASE_URL: Optional[str] = None
+    SECRET_KEY: str = "bitlens-orbital-telemetry-secret-key"
+
     # Qdrant Vector Store
     QDRANT_URL: Optional[str] = None
     QDRANT_API_KEY: Optional[str] = None
