@@ -4,6 +4,12 @@ from typing import Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
+try:
+    from dotenv import load_dotenv
+    if ENV_PATH.exists():
+        load_dotenv(ENV_PATH)
+except ImportError:
+    pass
 
 
 class Settings(BaseSettings):
