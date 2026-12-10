@@ -744,11 +744,14 @@ def query_documents(request: Request, body: QueryRequest):
         for p in retrieved_pages
     ]
 
+    finish_reason = synthesis.get("finish_reason", "STOP")
+
     response_payload = {
         "answer": synthesis["answer"],
         "cited_pages": synthesis["cited_pages"],
         "retrieved_pages": serialized_pages,
         "model": synthesis["model"],
+        "finish_reason": finish_reason,
         "cache_hit": False,
         "search_ms": search_ms,
         "vlm_s": vlm_s,
@@ -759,13 +762,14 @@ def query_documents(request: Request, body: QueryRequest):
         "acl_scope": active_acl,
     }
 
-    query_cache.set(
-        role=resolved_role,
-        department_id=requested_dept,
-        doc_id=body.doc_id,
-        query=query_text,
-        value=response_payload,
-    )
+    if finish_reason == "STOP":
+        query_cache.set(
+            role=resolved_role,
+            department_id=requested_dept,
+            doc_id=body.doc_id,
+            query=query_text,
+            value=response_payload,
+        )
 
     return response_payload
 

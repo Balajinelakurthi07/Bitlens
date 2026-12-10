@@ -29,7 +29,6 @@ class VisualRetriever:
         and loads their page images. Enforces department multi-tenancy filters when provided.
         """
         k = top_k or self.top_k
-        page_cap = max(self.max_expanded_pages, k)
         store_mode = "Qdrant Cloud" if vector_store.is_remote else "Local Qdrant"
         logger.info(f"Retriever active: using {store_mode} (collection='{vector_store.collection_name}')")
 
@@ -50,7 +49,7 @@ class VisualRetriever:
             logger.warning(f"No pages retrieved for query: '{query}'")
             return []
 
-        # Diversify seed hits across documents when doc_id is not pinned (enables cross-company comparisons)
+        # Group by doc_id and allocate up to 2 seed pages per document (up to 6 total pages across docs)
         if doc_id is None:
             per_doc_buckets: Dict[str, List[Dict[str, Any]]] = {}
             for h in raw_hits:
@@ -61,13 +60,12 @@ class VisualRetriever:
                 try:
                     auth_docs = vector_store.list_documents(allowed_department_ids=allowed_department_ids)
                     if len(auth_docs) > 1:
-                        per_doc_limit = max(2, page_cap // len(auth_docs))
-                        for doc_meta in auth_docs[:page_cap]:
+                        for doc_meta in auth_docs[:6]:
                             d_id = doc_meta.get("doc_id")
-                            if d_id and len(per_doc_buckets.get(d_id, [])) < per_doc_limit:
+                            if d_id and len(per_doc_buckets.get(d_id, [])) < 2:
                                 doc_hits = vector_store.search(
                                     query_multivector=query_multivector,
-                                    limit=per_doc_limit,
+                                    limit=2,
                                     doc_id=d_id,
                                     department_id=department_id,
                                     allowed_department_ids=allowed_department_ids,
@@ -77,9 +75,12 @@ class VisualRetriever:
                 except Exception as exc:
                     logger.debug(f"Cross-document diversity probe skipped: {exc}")
 
-            # Interleave round-robin across documents so every matching company gets balanced coverage
+            is_multi_doc = len(per_doc_buckets) > 1
+            page_cap = max(self.max_expanded_pages, 6) if is_multi_doc else self.max_expanded_pages
+            per_doc_seed_cap = 2 if is_multi_doc else page_cap
+
             hits: List[Dict[str, Any]] = []
-            doc_lists = list(per_doc_buckets.values())
+            doc_lists = [bucket[:per_doc_seed_cap] for bucket in per_doc_buckets.values()]
             idx = 0
             while len(hits) < page_cap:
                 added = False
@@ -91,6 +92,7 @@ class VisualRetriever:
                     break
                 idx += 1
         else:
+            page_cap = self.max_expanded_pages
             hits = raw_hits[:k]
 
         # 3. Neighbor-Page Expansion [N-1, N, N+1]

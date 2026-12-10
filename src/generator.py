@@ -16,7 +16,7 @@ CRITICAL INSTRUCTIONS:
 1. Exact Numerical Fidelity: Read numbers, percentages, currency values, dates, and axis labels directly from the visible tables and charts. Do not guess, round, or extrapolate unless requested.
 2. Mandatory Inline Citations: Every factual sentence you write MUST have an inline page citation tag in the format: [Page X] (e.g., "Gross profit was $734M [Page 8].").
 3. Chart & Visual Analysis: If answering from a chart, specify the chart title, axis units, trend direction, and exact data points where visible.
-4. Cross-Document Comparisons: When comparing multiple companies/documents, present the exact visible metrics (revenue, operating profit, margin, net income, YoY/QoQ growth, and currency units) for each document side-by-side with [Page X] citations, and clearly note if any single metric is absent.
+4. Cross-Document Comparisons: When comparing multiple companies/documents (even across different currencies such as KRW vs. USD or when one metric is absent on a summary page), present the exact visible metrics side-by-side with [Page X] citations, and ALWAYS include a clear **Conclusion** section comparing scale-invariant metrics (YoY/QoQ growth rates, operating margin %, and net profitability).
 5. Refusal Policy: Only if NONE of the provided page images contain relevant information for the question, reply ONLY with:
 "The requested information is not available in the provided document pages."
 """
@@ -49,6 +49,7 @@ class MultimodalGenerator:
                 "answer": "The requested information is not available in the provided document pages.",
                 "cited_pages": [],
                 "model": self.model_name,
+                "finish_reason": "STOP",
             }
 
         if not self.client:
@@ -87,12 +88,19 @@ class MultimodalGenerator:
                     contents=contents,
                     config=types.GenerateContentConfig(
                         system_instruction=SYSTEM_PROMPT,
-                        max_output_tokens=1500,
+                        max_output_tokens=4096,
                         media_resolution="MEDIA_RESOLUTION_HIGH",
                         thinking_config=types.ThinkingConfig(thinking_budget=1024),
                     ),
                 )
                 answer_text = (response.text or "").strip()
+
+                finish_reason = "STOP"
+                candidates = getattr(response, "candidates", None) or []
+                if candidates:
+                    fr = getattr(candidates[0], "finish_reason", None)
+                    if fr is not None:
+                        finish_reason = str(getattr(fr, "name", fr)).upper()
 
                 # Extract cited page numbers e.g. [Page 8]
                 cited_matches = re.findall(r"\[Page\s+(\d+)\]", answer_text, re.IGNORECASE)
@@ -102,6 +110,7 @@ class MultimodalGenerator:
                     "answer": answer_text,
                     "cited_pages": cited_pages,
                     "model": m,
+                    "finish_reason": finish_reason,
                 }
             except Exception as e:
                 logger.warning(f"Gemini call failed with model '{m}': {e}. Trying fallback...")

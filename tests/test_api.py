@@ -231,3 +231,39 @@ def test_qdrant_upsert_pages_batches_large_uploads():
     assert store.client.upsert.call_count == 3
     counts = [len(call.kwargs["points"]) for call in store.client.upsert.call_args_list]
     assert counts == [8, 8, 4]
+
+
+def test_truncated_response_is_not_cached():
+    query_cache.clear()
+    dummy_img = Image.new("RGB", (64, 64), color="white")
+
+    with patch("src.main.retriever.retrieve") as mock_retrieve, \
+         patch("src.main.generator.generate_answer") as mock_gen:
+        mock_retrieve.return_value = [
+            {
+                "doc_id": "doc-fin-1",
+                "doc_name": "10q.pdf",
+                "department_id": "finance",
+                "page_num": 5,
+                "total_pages": 20,
+                "score": 19.0,
+                "is_matched": True,
+                "image": dummy_img,
+            }
+        ]
+        mock_gen.return_value = {
+            "answer": "Truncated output...",
+            "cited_pages": [],
+            "model": "gemini-2.5-flash",
+            "finish_reason": "MAX_TOKENS",
+        }
+
+        res1 = client.post("/api/query", headers={"X-Role": "finance"}, json={"query": "Compare Q3"})
+        assert res1.status_code == 200
+        assert res1.json()["finish_reason"] == "MAX_TOKENS"
+        assert query_cache.stats()["size"] == 0
+
+        res2 = client.post("/api/query", headers={"X-Role": "finance"}, json={"query": "Compare Q3"})
+        assert res2.status_code == 200
+        assert res2.json()["cache_hit"] is False
+        assert mock_gen.call_count == 2
