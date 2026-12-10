@@ -1867,28 +1867,31 @@
         state.retrievedMap.set(`${p.doc_id}:${p.page_num}`, p);
       }
 
-      const regex = /\[Page\s+(\d+)\]/gi;
+      const regex = /\[Page\s+([\d,\sPage]+)\]/gi;
       let lastIdx = 0;
       let match;
       while ((match = regex.exec(answerText)) !== null) {
         if (match.index > lastIdx) {
           container.appendChild(document.createTextNode(answerText.slice(lastIdx, match.index)));
         }
-        const pageNum = Number(match[1]);
-        const pill = document.createElement("button");
-        pill.type = "button";
-        pill.className = "cite-pill";
-        pill.dataset.page = String(pageNum);
-        pill.textContent = `[PAGE ${String(pageNum).padStart(2, "0")} ↗]`;
-        pill.addEventListener("click", () => {
-          const target =
-            pageLookup.get(pageNum) ||
-            (retrievedPages && retrievedPages[0]
-              ? { ...retrievedPages[0], page_num: pageNum, is_matched: null }
-              : null);
-          if (target) openPageInInspector(target, true);
+        const nums = (match[1].match(/\d+/g) || []).map(Number);
+        nums.forEach((pageNum, idx) => {
+          if (idx > 0) container.appendChild(document.createTextNode(" "));
+          const pill = document.createElement("button");
+          pill.type = "button";
+          pill.className = "cite-pill";
+          pill.dataset.page = String(pageNum);
+          pill.textContent = `[PAGE ${String(pageNum).padStart(2, "0")} ↗]`;
+          pill.addEventListener("click", () => {
+            const target =
+              pageLookup.get(pageNum) ||
+              (retrievedPages && retrievedPages[0]
+                ? { ...retrievedPages[0], page_num: pageNum, is_matched: null }
+                : null);
+            if (target) openPageInInspector(target, true);
+          });
+          container.appendChild(pill);
         });
-        container.appendChild(pill);
         lastIdx = regex.lastIndex;
       }
 

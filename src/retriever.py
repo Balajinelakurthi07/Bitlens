@@ -35,18 +35,63 @@ class VisualRetriever:
         # 1. Encode text query into multi-vector [num_tokens, 128]
         query_multivector = encoder.encode_query(query)
 
-        # 2. Query Qdrant for top-K pages
-        hits = vector_store.search(
+        # 2. Query Qdrant for top-K pages (oversample when searching across all docs for multi-doc diversity)
+        search_limit = max(k * 5, 10) if doc_id is None else k
+        raw_hits = vector_store.search(
             query_multivector=query_multivector,
-            limit=k,
+            limit=search_limit,
             doc_id=doc_id,
             department_id=department_id,
             allowed_department_ids=allowed_department_ids,
         )
 
-        if not hits:
+        if not raw_hits:
             logger.warning(f"No pages retrieved for query: '{query}'")
             return []
+
+        # Diversify seed hits across documents when doc_id is not pinned (enables cross-company comparisons)
+        if doc_id is None:
+            hits: List[Dict[str, Any]] = []
+            seen_docs = set()
+            remaining: List[Dict[str, Any]] = []
+            for h in raw_hits:
+                d_id = h.get("doc_id")
+                if d_id not in seen_docs:
+                    seen_docs.add(d_id)
+                    hits.append(h)
+                else:
+                    remaining.append(h)
+
+            # If global top-N only matched one document, probe other authorized docs with the same query_multivector
+            if allowed_department_ids is not None and len(seen_docs) < k:
+                try:
+                    auth_docs = vector_store.list_documents(allowed_department_ids=allowed_department_ids)
+                    for doc_meta in auth_docs:
+                        other_id = doc_meta.get("doc_id")
+                        if other_id and other_id not in seen_docs:
+                            other_hits = vector_store.search(
+                                query_multivector=query_multivector,
+                                limit=1,
+                                doc_id=other_id,
+                                department_id=department_id,
+                                allowed_department_ids=allowed_department_ids,
+                            )
+                            if other_hits:
+                                seen_docs.add(other_id)
+                                hits.append(other_hits[0])
+                        if len(seen_docs) >= self.max_expanded_pages:
+                            break
+                except Exception as exc:
+                    logger.debug(f"Cross-document diversity probe skipped: {exc}")
+
+            target_seeds = max(k, min(len(seen_docs), self.max_expanded_pages))
+            for h in remaining:
+                if len(hits) >= target_seeds:
+                    break
+                hits.append(h)
+            hits = hits[: self.max_expanded_pages]
+        else:
+            hits = raw_hits[:k]
 
         # 3. Neighbor-Page Expansion [N-1, N, N+1]
         # Keep track of pages using composite key (doc_id, page_num)

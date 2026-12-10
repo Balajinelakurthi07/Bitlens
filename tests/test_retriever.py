@@ -73,3 +73,17 @@ def test_neighbor_expansion_max_page_cap(mock_retriever_deps):
     assert len(page_nums) <= 4, f"Expanded pages {page_nums} exceeded cap of 4"
     assert 2 in page_nums
     assert 15 in page_nums
+
+
+def test_cross_document_diversity_for_comparisons(mock_retriever_deps):
+    """When doc_id is None, top hits from different documents are both represented."""
+    mock_retriever_deps.return_value = [
+        {"doc_id": "samsung", "doc_name": "Samsung_Q3.pdf", "page_num": 5, "total_pages": 16, "score": 25.0, "image_url": ""},
+        {"doc_id": "samsung", "doc_name": "Samsung_Q3.pdf", "page_num": 6, "total_pages": 16, "score": 24.5, "image_url": ""},
+        {"doc_id": "tesla", "doc_name": "TSLA_Q3.pdf", "page_num": 4, "total_pages": 33, "score": 23.0, "image_url": ""},
+    ]
+    retriever = VisualRetriever(top_k=2, max_expanded_pages=4)
+    results = retriever.retrieve("compare tesla vs samsung q3", doc_id=None)
+
+    doc_ids = {r["doc_id"] for r in results}
+    assert doc_ids == {"samsung", "tesla"}
