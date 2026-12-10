@@ -1,0 +1,11 @@
+.git
+.venv
+__pycache__
+*.pyc
+*.ipynb
+.env
+.env.*
+.pytest_cache
+.DS_Store
+data/
+storage/

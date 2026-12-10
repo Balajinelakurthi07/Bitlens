@@ -4,7 +4,6 @@ import io
 import logging
 from typing import List, Optional
 from PIL import Image
-import torch
 
 logger = logging.getLogger("colqwen_encoder")
 
@@ -20,11 +19,15 @@ class UnifiedColQwenEncoder:
         self._local_processor = None
         self._remote_cls = None
 
-        if torch.backends.mps.is_available():
-            self.device = "mps"
-        elif torch.cuda.is_available():
-            self.device = "cuda"
-        else:
+        try:
+            import torch
+            if torch.backends.mps.is_available():
+                self.device = "mps"
+            elif torch.cuda.is_available():
+                self.device = "cuda"
+            else:
+                self.device = "cpu"
+        except ImportError:
             self.device = "cpu"
 
     @property
@@ -56,6 +59,7 @@ class UnifiedColQwenEncoder:
 
     def _ensure_local_loaded(self):
         if self._local_model is None or self._local_processor is None:
+            import torch
             try:
                 from colpali_engine.models import ColQwen2_5, ColQwen2_5_Processor
                 model_cls = ColQwen2_5
@@ -118,6 +122,7 @@ class UnifiedColQwenEncoder:
         images: List[Image.Image],
         batch_size: int = 4,
     ) -> List[List[List[float]]]:
+        import torch
         self._ensure_local_loaded()
         all_embeddings = []
         for i in range(0, len(images), batch_size):
@@ -180,6 +185,7 @@ class UnifiedColQwenEncoder:
         queries: List[str],
         batch_size: int = 16,
     ) -> List[List[List[float]]]:
+        import torch
         self._ensure_local_loaded()
         all_embeddings = []
         for i in range(0, len(queries), batch_size):
