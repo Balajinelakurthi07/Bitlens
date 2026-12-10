@@ -393,7 +393,7 @@ class QueryRequest(BaseModel):
     question: Optional[str] = Field(default=None, description="Alias for query")
     doc_id: Optional[str] = Field(default=None, description="Optional document ID scope")
     department_id: Optional[str] = Field(default=None, description="Optional explicit department filter")
-    top_k: int = Field(default=2, ge=1, le=8)
+    top_k: int = Field(default=10, ge=1, le=16)
     role: Optional[str] = Field(default=None, description="Optional RBAC role override")
 
 

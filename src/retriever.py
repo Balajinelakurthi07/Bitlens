@@ -29,6 +29,7 @@ class VisualRetriever:
         and loads their page images. Enforces department multi-tenancy filters when provided.
         """
         k = top_k or self.top_k
+        page_cap = max(self.max_expanded_pages, k)
         store_mode = "Qdrant Cloud" if vector_store.is_remote else "Local Qdrant"
         logger.info(f"Retriever active: using {store_mode} (collection='{vector_store.collection_name}')")
 
@@ -51,45 +52,44 @@ class VisualRetriever:
 
         # Diversify seed hits across documents when doc_id is not pinned (enables cross-company comparisons)
         if doc_id is None:
-            hits: List[Dict[str, Any]] = []
-            seen_docs = set()
-            remaining: List[Dict[str, Any]] = []
+            per_doc_buckets: Dict[str, List[Dict[str, Any]]] = {}
             for h in raw_hits:
-                d_id = h.get("doc_id")
-                if d_id not in seen_docs:
-                    seen_docs.add(d_id)
-                    hits.append(h)
-                else:
-                    remaining.append(h)
+                d_id = h.get("doc_id") or ""
+                per_doc_buckets.setdefault(d_id, []).append(h)
 
-            # If global top-N only matched one document, probe other authorized docs with the same query_multivector
-            if allowed_department_ids is not None and len(seen_docs) < k:
+            if allowed_department_ids is not None and k >= 2:
                 try:
                     auth_docs = vector_store.list_documents(allowed_department_ids=allowed_department_ids)
-                    for doc_meta in auth_docs:
-                        other_id = doc_meta.get("doc_id")
-                        if other_id and other_id not in seen_docs:
-                            other_hits = vector_store.search(
-                                query_multivector=query_multivector,
-                                limit=1,
-                                doc_id=other_id,
-                                department_id=department_id,
-                                allowed_department_ids=allowed_department_ids,
-                            )
-                            if other_hits:
-                                seen_docs.add(other_id)
-                                hits.append(other_hits[0])
-                        if len(seen_docs) >= self.max_expanded_pages:
-                            break
+                    if len(auth_docs) > 1:
+                        per_doc_limit = max(2, page_cap // len(auth_docs))
+                        for doc_meta in auth_docs[:page_cap]:
+                            d_id = doc_meta.get("doc_id")
+                            if d_id and len(per_doc_buckets.get(d_id, [])) < per_doc_limit:
+                                doc_hits = vector_store.search(
+                                    query_multivector=query_multivector,
+                                    limit=per_doc_limit,
+                                    doc_id=d_id,
+                                    department_id=department_id,
+                                    allowed_department_ids=allowed_department_ids,
+                                )
+                                if doc_hits:
+                                    per_doc_buckets[d_id] = doc_hits
                 except Exception as exc:
                     logger.debug(f"Cross-document diversity probe skipped: {exc}")
 
-            target_seeds = max(k, min(len(seen_docs), self.max_expanded_pages))
-            for h in remaining:
-                if len(hits) >= target_seeds:
+            # Interleave round-robin across documents so every matching company gets balanced coverage
+            hits: List[Dict[str, Any]] = []
+            doc_lists = list(per_doc_buckets.values())
+            idx = 0
+            while len(hits) < page_cap:
+                added = False
+                for bucket in doc_lists:
+                    if idx < len(bucket) and len(hits) < page_cap:
+                        hits.append(bucket[idx])
+                        added = True
+                if not added:
                     break
-                hits.append(h)
-            hits = hits[: self.max_expanded_pages]
+                idx += 1
         else:
             hits = raw_hits[:k]
 
@@ -124,7 +124,7 @@ class VisualRetriever:
             dept_id = h.get("department_id")
 
             for neighbor in (p_num + 1, p_num - 1):
-                if len(selected_pages) >= self.max_expanded_pages:
+                if len(selected_pages) >= page_cap:
                     break
                 n_key = (doc_identifier, neighbor)
                 if 1 <= neighbor <= total_p and n_key not in selected_pages:

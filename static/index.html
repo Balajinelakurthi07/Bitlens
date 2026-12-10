@@ -1929,7 +1929,7 @@
           body: JSON.stringify({
             query: q,
             doc_id: state.selectedDocId || null,
-            top_k: 2,
+            top_k: 10,
           }),
         });
         const data = await res.json();
