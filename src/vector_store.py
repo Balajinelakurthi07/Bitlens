@@ -73,9 +73,10 @@ class QdrantVectorStore:
             except Exception:
                 pass
 
-    def upsert_pages(self, pages_records: List[Dict[str, Any]]):
+    def upsert_pages(self, pages_records: List[Dict[str, Any]], batch_size: int = 8):
         """
-        Upserts a batch of page records into Qdrant.
+        Upserts page records into Qdrant in bounded batches to stay well below
+        Qdrant Cloud's 32 MB JSON payload limit.
         Each record should contain:
             - doc_id: str
             - doc_name: str
@@ -104,12 +105,17 @@ class QdrantVectorStore:
             )
 
         if points:
-            self.client.upsert(
-                collection_name=self.collection_name,
-                points=points,
-                wait=True,
+            for i in range(0, len(points), batch_size):
+                batch = points[i : i + batch_size]
+                self.client.upsert(
+                    collection_name=self.collection_name,
+                    points=batch,
+                    wait=True,
+                )
+            logger.info(
+                f"Upserted {len(points)} page points into collection '{self.collection_name}' "
+                f"(batch_size={batch_size})"
             )
-            logger.info(f"Upserted {len(points)} page points into collection '{self.collection_name}'")
 
     def search(
         self,

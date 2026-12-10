@@ -203,3 +203,31 @@ def test_auth_signup_login_me_and_strict_rbac():
             assert q_res.status_code == 200
             assert q_res.json()["active_acl"] == "LEGAL"
             assert q_res.json()["allowed_department_ids"] == ["legal"]
+
+
+def test_qdrant_upsert_pages_batches_large_uploads():
+    from unittest.mock import MagicMock
+    from src.vector_store import QdrantVectorStore
+
+    store = QdrantVectorStore.__new__(QdrantVectorStore)
+    store.collection_name = "test_col"
+    store.vector_name = "colqwen"
+    store.client = MagicMock()
+
+    records = [
+        {
+            "doc_id": "doc-big",
+            "doc_name": "big.pdf",
+            "department_id": "finance",
+            "page_num": idx + 1,
+            "total_pages": 20,
+            "multivector": [[0.1] * 128],
+            "image_url": f"/tmp/p{idx + 1}.jpg",
+        }
+        for idx in range(20)
+    ]
+
+    store.upsert_pages(records, batch_size=8)
+    assert store.client.upsert.call_count == 3
+    counts = [len(call.kwargs["points"]) for call in store.client.upsert.call_args_list]
+    assert counts == [8, 8, 4]
