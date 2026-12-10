@@ -565,7 +565,7 @@ async def auth_me(request: Request):
 # Routes: Documents, Upload, Query & Page Serving
 # ---------------------------------------------------------------------------
 @app.get("/api/documents")
-async def list_documents(
+def list_documents(
     request: Request,
     role: Optional[str] = Query(default=None),
 ):
@@ -666,7 +666,7 @@ async def get_job_status(job_id: str):
 
 
 @app.post("/api/query")
-async def query_documents(request: Request, body: QueryRequest):
+def query_documents(request: Request, body: QueryRequest):
     t_total0 = time.perf_counter()
 
     query_text = (body.query or body.question or "").strip()
@@ -771,7 +771,7 @@ async def query_documents(request: Request, body: QueryRequest):
 
 
 @app.get("/api/pages/{doc_id}/{page_num}")
-async def get_page_image(doc_id: str, page_num: int):
+def get_page_image(doc_id: str, page_num: int):
     if page_num < 1:
         raise HTTPException(status_code=400, detail="page_num must be >= 1.")
     try:
