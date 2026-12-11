@@ -35,7 +35,7 @@ flowchart LR
         Search --> Expand["Neighbor Expansion<br/>[N, N+1, N-1]"]
         Expand --> Fetch["Fetch Page Images"]
         R2 -.-> Fetch
-        Fetch --> VLM["Gemini 2.5 Flash<br/>(High-Res Vision)"]
+        Fetch --> VLM["Gemini 3.5 Flash Lite<br/>(High-Res Vision)"]
         VLM -->|"Store in Cache"| Cache
     end
 
@@ -59,7 +59,7 @@ sequenceDiagram
     participant Modal as Modal GPU (src/modal_encoder.py)
     participant Qdrant as Qdrant Cloud (src/vector_store.py)
     participant R2 as Cloudflare R2 (src/storage.py)
-    participant Gemini as Gemini 2.5 Flash (src/generator.py)
+    participant Gemini as Gemini 3.5 Flash Lite (src/generator.py)
 
     User->>UI: Select Role (Finance/Legal/Executive) & Ask Query
     UI->>API: POST /api/query (X-Role, query, doc_id)
@@ -95,7 +95,7 @@ sequenceDiagram
 | `src/encoder.py` | Encoder client & fallback | Serializes `PIL.Image` pages into JPEG bytes in `24`-page RPC chunks (`batch_size=8`) and automatically falls back to local Apple Silicon `MPS` or `CPU` if Modal is unreachable. |
 | `src/vector_store.py` | Multi-vector DB & quantization | Configures Qdrant with `MultiVectorComparator.MAX_SIM`, `hnsw_config(m=0)`, `on_disk=True` (`FP32`), `BinaryQuantization(always_ram=True)`, `UUID5` idempotent upserts, and pre-filtered `department_id` ACLs. |
 | `src/retriever.py` | Retrieval & table expansion | Keys candidates by `(doc_id, page_num)` to prevent cross-document collisions, prioritizes `(p_num + 1, p_num - 1)` for forward-spilling tables, and sorts pages in ascending order. |
-| `src/generator.py` | Grounded VLM synthesis | Interleaves explicit `--- Document \| Page X ---` headers and RGB images, sends `MEDIA_RESOLUTION_HIGH` + `thinking_budget=1024` to Gemini 2.5 Flash, and extracts `[Page X]` citations. |
+| `src/generator.py` | Grounded VLM synthesis | Interleaves explicit `--- Document \| Page X ---` headers and RGB images, sends `MEDIA_RESOLUTION_HIGH` + `thinking_budget=1024` to Gemini 3.5 Flash Lite, and extracts `[Page X]` citations. |
 | `static/index.html` | Editorial split-screen UI | Swiss-precision editorial interface (`Instrument Serif`, `Inter`, `JetBrains Mono`) with RBAC role switcher, live 3-step upload progress bar, clickable `[Page X]` citation pills, and interactive page evidence inspector. |
 
 ---

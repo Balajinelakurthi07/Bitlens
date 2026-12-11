@@ -33,7 +33,7 @@ BitLens is a production Vision-RAG (VisRAG) engine built for dense financial doc
 - **Asymmetric Binary Quantization:** Compresses multi-vector page matrices by **32x** in RAM (`1-bit` RAM index + `8x` oversampled `float32` disk rescoring) with `<0.1%` accuracy loss.
 - **Multi-Page Context Recovery:** Expands top hits to `[N, N+1, N-1]` in reading order so tables and footnotes split across page breaks stay intact.
 - **Zero-Trust Multi-Tenancy:** Enforces department-level ACL filters (`department_id`) inside Qdrant pre-filtering before vector scoring runs.
-- **Grounded Visual Synthesis:** Sends high-resolution page screenshots to **Gemini 2.5 Flash** and extracts verifiable inline `[Page X]` citations.
+- **Grounded Visual Synthesis:** Sends high-resolution page screenshots to **Gemini 3.5 Flash Lite** and extracts verifiable inline `[Page X]` citations.
 
 ---
 
@@ -69,7 +69,7 @@ BitLens is a production Vision-RAG (VisRAG) engine built for dense financial doc
 ### Vision Encoding & VLM Synthesis
 - **ColQwen2.5 (`vidore/colqwen2.5-v0.2`)** via `colpali-engine` & PyTorch (`bfloat16` / `float16`)
 - **Modal Serverless GPUs** (`L4`, `A10G`, `L40S`, `T4` automatic scheduling + persistent Hugging Face volume cache)
-- **Google Gemini 2.5 Flash** (`google-genai` SDK with `MEDIA_RESOLUTION_HIGH` and `gemini-2.5-flash-lite` cascade fallback)
+- **Google Gemini 3.5 Flash Lite** (`google-genai` SDK with `MEDIA_RESOLUTION_HIGH` and `gemini-2.5-flash-lite` cascade fallback)
 
 ### Vector Storage, Persistence & API
 - **Qdrant Cloud** (Multi-vector `MAX_SIM` comparator, Asymmetric Binary Quantization, pre-filtered multi-tenancy)
@@ -148,7 +148,7 @@ Create a `.env` file in the project root:
 ```env
 # Multimodal Synthesis (Required)
 GEMINI_API_KEY=your_google_ai_studio_key
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 
 # Qdrant Vector Store (Cloud recommended for Rust SIMD Binary Quantization)
 QDRANT_URL=https://your-cluster.qdrant.io
@@ -219,7 +219,7 @@ python benchmarks/eval_financebench.py --full
 3. **Asymmetric Indexing:** Qdrant stores the full `float32` patch matrix on disk (`on_disk=True`) and pins a 1-bit binary quantized copy in RAM (`always_ram=True`), achieving a **32x memory reduction**.
 4. **Pre-Filtered `MAX_SIM` Search:** When a query arrives, Qdrant filters by `department_id` / `doc_id`, scans 1-bit RAM vectors, pulls `8.0x` oversampled candidates, and rescores exact `MAX_SIM` scores against `float32` vectors on disk.
 5. **Neighbor Expansion:** `VisualRetriever` expands top hits to `[N, N+1, N-1]` (capped at 4 pages) and sorts them in reading order so split tables stay complete.
-6. **Page-Cited Synthesis:** Gemini 2.5 Flash inspects the retrieved page images at `MEDIA_RESOLUTION_HIGH` and generates an audited answer with inline `[Page X]` citations.
+6. **Page-Cited Synthesis:** Gemini 3.5 Flash Lite inspects the retrieved page images at `MEDIA_RESOLUTION_HIGH` and generates an audited answer with inline `[Page X]` citations.
 
 ---
 
