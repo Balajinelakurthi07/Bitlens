@@ -6,7 +6,7 @@ BitLens decouples **offline visual page indexing** from **low-latency online ret
 
 ## 1. End-to-End Full-Stack Dataflow
 
-![BitLens System Architecture](../Bitlens.png)
+![BitLens System Architecture](../Bitlens.png?v=2)
 
 ```mermaid
 flowchart LR

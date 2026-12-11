@@ -58,7 +58,7 @@ BitLens is a production Vision-RAG (VisRAG) engine built for dense financial doc
 
 ## Architecture
 
-![BitLens Architecture](Bitlens.png)
+![BitLens Architecture](Bitlens.png?v=2)
 
 > Want the deep dive? See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for Mermaid sequence and dataflow diagrams, module-by-module code pointers, and quantization tradeoffs.
 
