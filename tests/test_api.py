@@ -267,3 +267,52 @@ def test_truncated_response_is_not_cached():
         assert res2.status_code == 200
         assert res2.json()["cache_hit"] is False
         assert mock_gen.call_count == 2
+
+
+def test_live_query_schedules_judge_audit():
+    query_cache.clear()
+    dummy_img = Image.new("RGB", (64, 64), color="white")
+
+    with patch("src.main.retriever.retrieve") as mock_retrieve, \
+         patch("src.main.generator.generate_answer") as mock_gen, \
+         patch("src.main.judge.evaluate") as mock_judge:
+        mock_retrieve.return_value = [
+            {
+                "doc_id": "doc-fin-1",
+                "doc_name": "10q.pdf",
+                "department_id": "finance",
+                "page_num": 5,
+                "total_pages": 20,
+                "score": 19.0,
+                "is_matched": True,
+                "image": dummy_img,
+            }
+        ]
+        mock_gen.return_value = {
+            "answer": "Revenue was $10B [Page 5].",
+            "cited_pages": [5],
+            "model": "gemini-3.5-flash-lite",
+            "finish_reason": "STOP",
+        }
+        mock_judge.return_value = {
+            "visual_faithfulness": 5,
+            "citation_precision": 5,
+            "answer_correctness": None,
+            "overall_score": 5.0,
+            "verdict": "PASS",
+            "passed": True,
+            "rationale": "Verified on Page 5.",
+            "citation_check": {"citations_in_bounds": True},
+        }
+
+        res = client.post("/api/query", headers={"X-Role": "finance"}, json={"query": "What was revenue?"})
+        assert res.status_code == 200
+        audit_id = res.json()["audit_id"]
+        assert audit_id is not None
+
+        audit_res = client.get(f"/api/audits/{audit_id}")
+        assert audit_res.status_code == 200
+        audit_body = audit_res.json()
+        assert audit_body["status"] == "done"
+        assert audit_body["verdict"] == "PASS"
+        assert audit_body["overall_score"] == 5.0

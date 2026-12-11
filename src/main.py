@@ -23,6 +23,7 @@ from src.cache import query_cache
 from src.config import settings
 from src.encoder import encoder
 from src.generator import generator
+from src.judge import judge
 from src.pdf_processor import pdf_processor
 from src.retriever import retriever
 from src.storage import storage_service
@@ -304,6 +305,44 @@ def _get_job(job_id: str) -> Optional[Dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
+# In-Memory Live Judge Audit Registry
+# ---------------------------------------------------------------------------
+_audits_lock = threading.RLock()
+_audits: Dict[str, Dict[str, Any]] = {}
+
+
+def _set_audit(audit_id: str, **updates: Any) -> None:
+    with _audits_lock:
+        if audit_id not in _audits:
+            _audits[audit_id] = {"audit_id": audit_id}
+        _audits[audit_id].update(updates)
+
+
+def _get_audit(audit_id: str) -> Optional[Dict[str, Any]]:
+    with _audits_lock:
+        audit = _audits.get(audit_id)
+        return dict(audit) if audit is not None else None
+
+
+def _run_live_judge_audit(
+    audit_id: str,
+    query_text: str,
+    answer_text: str,
+    retrieved_pages: List[Dict[str, Any]],
+) -> None:
+    try:
+        verdict = judge.evaluate(
+            query=query_text,
+            answer=answer_text,
+            retrieved_pages=retrieved_pages,
+        )
+        _set_audit(audit_id, status="done", **verdict)
+    except Exception as exc:
+        logger.debug(f"Live judge audit {audit_id} skipped/failed: {exc}")
+        _set_audit(audit_id, status="skipped", error=str(exc))
+
+
+# ---------------------------------------------------------------------------
 # RBAC Role & Token Resolution
 # ---------------------------------------------------------------------------
 def _resolve_role_and_acls(role_raw: Optional[str]) -> tuple[str, List[str]]:
@@ -395,6 +434,7 @@ class QueryRequest(BaseModel):
     department_id: Optional[str] = Field(default=None, description="Optional explicit department filter")
     top_k: int = Field(default=10, ge=1, le=16)
     role: Optional[str] = Field(default=None, description="Optional RBAC role override")
+    audit: bool = Field(default=True, description="Run asynchronous VLM-as-a-Judge audit")
 
 
 # ---------------------------------------------------------------------------
@@ -665,8 +705,16 @@ async def get_job_status(job_id: str):
     return job
 
 
+@app.get("/api/audits/{audit_id}")
+def get_audit_status(audit_id: str):
+    audit = _get_audit(audit_id)
+    if audit is None:
+        raise HTTPException(status_code=404, detail=f"Audit '{audit_id}' not found.")
+    return audit
+
+
 @app.post("/api/query")
-def query_documents(request: Request, body: QueryRequest):
+def query_documents(request: Request, body: QueryRequest, background_tasks: BackgroundTasks):
     t_total0 = time.perf_counter()
 
     query_text = (body.query or body.question or "").strip()
@@ -745,6 +793,17 @@ def query_documents(request: Request, body: QueryRequest):
     ]
 
     finish_reason = synthesis.get("finish_reason", "STOP")
+    audit_id = None
+    if body.audit and retrieved_pages:
+        audit_id = str(uuid.uuid4())
+        _set_audit(audit_id, status="pending")
+        background_tasks.add_task(
+            _run_live_judge_audit,
+            audit_id,
+            query_text,
+            synthesis["answer"],
+            retrieved_pages,
+        )
 
     response_payload = {
         "answer": synthesis["answer"],
@@ -752,6 +811,7 @@ def query_documents(request: Request, body: QueryRequest):
         "retrieved_pages": serialized_pages,
         "model": synthesis["model"],
         "finish_reason": finish_reason,
+        "audit_id": audit_id,
         "cache_hit": False,
         "search_ms": search_ms,
         "vlm_s": vlm_s,

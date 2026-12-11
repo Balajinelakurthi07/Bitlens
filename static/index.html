@@ -840,6 +840,9 @@
 
     .cache-tag.hit { color: var(--sage); }
     .cache-tag.miss { color: var(--gold); }
+    .judge-tag.pass { color: var(--sage); }
+    .judge-tag.fail { color: var(--crimson); }
+    .judge-tag.pending { color: var(--gold); }
 
     .composer {
       padding: 12px 16px;
@@ -1944,6 +1947,7 @@
         const tel = document.createElement("div");
         tel.className = "telemetry-line";
         const hitCls = data.cache_hit ? "hit" : "miss";
+        const judgeBadgeId = data.audit_id ? `judge-${data.audit_id}` : "";
         tel.innerHTML = `
           <span>SEARCH: ${Number(data.search_ms ?? 0).toFixed(1)} ms</span>
           <span>•</span>
@@ -1952,8 +1956,13 @@
           <span>CACHE: <span class="cache-tag ${hitCls}">${data.cache_hit ? "HIT" : "MISS"}</span></span>
           <span>•</span>
           <span>ACL: ${data.active_acl || data.acl_scope || "FINANCE"}</span>
+          ${data.audit_id ? `<span>•</span><span id="${judgeBadgeId}" class="judge-tag pending">JUDGE: AUDITING...</span>` : ""}
         `;
         aiBubble.appendChild(tel);
+
+        if (data.audit_id) {
+          pollJudgeAudit(data.audit_id, judgeBadgeId);
+        }
 
         const pages = data.retrieved_pages || [];
         if (pages.length > 0) {
@@ -1968,6 +1977,40 @@
         sendBtn.disabled = false;
         chatStream.scrollTop = chatStream.scrollHeight;
       }
+    }
+
+    function pollJudgeAudit(auditId, badgeId) {
+      let attempts = 0;
+      const timer = setInterval(async () => {
+        attempts += 1;
+        if (attempts > 20) {
+          clearInterval(timer);
+          return;
+        }
+        try {
+          const res = await fetch(`/api/audits/${encodeURIComponent(auditId)}`);
+          if (!res.ok) return;
+          const a = await res.json();
+          const el = document.getElementById(badgeId);
+          if (!el) {
+            clearInterval(timer);
+            return;
+          }
+          if (a.status === "done") {
+            clearInterval(timer);
+            const cls = a.passed ? "pass" : "fail";
+            el.className = `judge-tag ${cls}`;
+            el.textContent = `JUDGE: ${a.verdict} (${Number(a.overall_score || 0).toFixed(1)}/5)`;
+            el.title = `Faithfulness: ${a.visual_faithfulness}/5 | Citations: ${a.citation_precision}/5 — ${a.rationale || ""}`;
+          } else if (a.status === "skipped") {
+            clearInterval(timer);
+            el.className = "judge-tag";
+            el.textContent = "JUDGE: SKIPPED";
+          }
+        } catch (err) {
+          console.error("Audit polling error:", err);
+        }
+      }, 800);
     }
 
     queryForm.addEventListener("submit", (e) => {
