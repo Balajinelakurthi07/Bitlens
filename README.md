@@ -88,7 +88,8 @@ BitLens/
 │   ├── encoder.py           # Unified RPC client with local MPS/CPU fallback
 │   ├── vector_store.py      # Qdrant MAX_SIM collection, Binary Quantization & ACL filters
 │   ├── retriever.py         # Multi-doc retriever + [N, N+1, N-1] neighbor expansion
-│   ├── generator.py         # Gemini 2.5 Flash high-res VLM synthesis & citation parser
+│   ├── generator.py         # Gemini 3.5 Flash Lite high-res VLM synthesis & citation parser
+│   ├── judge.py             # VLM-as-a-Judge auditor (faithfulness, citation & correctness)
 │   ├── pdf_processor.py     # PDF-to-image renderer (pypdfium2 / Pillow)
 │   ├── storage.py           # Cloudflare R2 + local fallback page storage
 │   ├── pipeline.py          # Unified ingestion & query pipeline
@@ -99,6 +100,7 @@ BitLens/
 │   ├── eval_tatdqa.py       # TAT-DQA table retrieval benchmark
 │   ├── eval_vidore_v3.py    # ViDoRe V3 Finance multi-page retrieval + neighbor ablation
 │   ├── eval_financebench.py # PatronusAI FinanceBench SEC 10-K evaluation
+│   ├── eval_llm_judge.py    # End-to-end VLM-as-a-Judge faithfulness & correctness evaluator
 │   └── BENCHMARK_REPORT.md  # Consolidated FP32 vs. Binary Quantization report
 ├── docs/
 │   └── ARCHITECTURE.md      # Mermaid diagrams, module pointers & design tradeoffs
@@ -208,6 +210,10 @@ python benchmarks/eval_financebench.py --limit 25
 python benchmarks/eval_tatdqa.py --full
 python benchmarks/eval_vidore_v3.py --full
 python benchmarks/eval_financebench.py --full
+
+# End-to-end VLM-as-a-Judge audit (FinanceBench or live Qdrant corpus)
+python benchmarks/eval_llm_judge.py --mode financebench --limit 10
+python benchmarks/eval_llm_judge.py --mode live --department finance --queries "What were Q3 revenues?"
 ```
 
 ---

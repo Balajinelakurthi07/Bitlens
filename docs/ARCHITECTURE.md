@@ -96,6 +96,7 @@ sequenceDiagram
 | `src/vector_store.py` | Multi-vector DB & quantization | Configures Qdrant with `MultiVectorComparator.MAX_SIM`, `hnsw_config(m=0)`, `on_disk=True` (`FP32`), `BinaryQuantization(always_ram=True)`, `UUID5` idempotent upserts, and pre-filtered `department_id` ACLs. |
 | `src/retriever.py` | Retrieval & table expansion | Keys candidates by `(doc_id, page_num)` to prevent cross-document collisions, prioritizes `(p_num + 1, p_num - 1)` for forward-spilling tables, and sorts pages in ascending order. |
 | `src/generator.py` | Grounded VLM synthesis | Interleaves explicit `--- Document \| Page X ---` headers and RGB images, sends `MEDIA_RESOLUTION_HIGH` + `thinking_budget=1024` to Gemini 3.5 Flash Lite, and extracts `[Page X]` citations. |
+| `src/judge.py` | VLM-as-a-Judge auditor | Performs deterministic `[Page X]` bounds checks + zero-temp JSON rubric scoring (`visual_faithfulness`, `citation_precision`, `answer_correctness`, `PASS`/`FAIL`) against retrieved page screenshots. |
 | `static/index.html` | Editorial split-screen UI | Swiss-precision editorial interface (`Instrument Serif`, `Inter`, `JetBrains Mono`) with RBAC role switcher, live 3-step upload progress bar, clickable `[Page X]` citation pills, and interactive page evidence inspector. |
 
 ---
@@ -113,6 +114,21 @@ sequenceDiagram
 
 ---
 
-## 5. References
+## 5. VLM-as-a-Judge Evaluation Architecture
+
+```mermaid
+flowchart LR
+    Inputs["Query + Retrieved Page JPEGs<br/>+ Generated Answer + Reference (Opt.)"] --> Bounds["Deterministic Citation Check<br/>([Page X] in retrieved_pages)"]
+    Inputs --> Judge["VLMJudge (src/judge.py)<br/>Gemini 3.5 Flash Lite (temp=0.0, JSON)"]
+    Bounds --> Gate{"Audit Gate<br/>(All Scores >= 4 & Valid Citations)"}
+    Judge --> Gate
+    Gate --> Report["Verdict: PASS / FAIL<br/>visual_faithfulness • citation_precision<br/>answer_correctness • rationale"]
+```
+
+Run offline on FinanceBench or live against Qdrant Cloud via `benchmarks/eval_llm_judge.py`.
+
+---
+
+## 6. References
 
 - **ColPali: Efficient Document Retrieval with Vision Language Models** — Manuel Faysse, Hugues Sibille, Tony Wu, Bilel Omrani, Gautier Viaud, Céline Hudelot, Pierre Colombo (*ICLR 2025*, [arXiv:2407.01449](https://arxiv.org/abs/2407.01449)).
