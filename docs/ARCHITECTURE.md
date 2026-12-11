@@ -6,6 +6,8 @@ BitLens decouples **offline visual page indexing** from **low-latency online ret
 
 ## 1. End-to-End Full-Stack Dataflow
 
+![BitLens System Architecture](../Bitlens.png)
+
 ```mermaid
 flowchart LR
     subgraph Entry["1. User & RBAC Entry"]
@@ -108,3 +110,9 @@ sequenceDiagram
 
 3. **Neighbor Expansion Capped at 4 Pages (`max_expanded_pages=4`):**
    - Expanding seed hits to `[N, N+1, N-1]` captures split financial tables (`+5.8%` Recall@5 on ViDoRe V3), while capping total images at 4 prevents VLM context dilution and keeps end-to-end latency tight.
+
+---
+
+## 5. References
+
+- **ColPali: Efficient Document Retrieval with Vision Language Models** — Manuel Faysse, Hugues Sibille, Tony Wu, Bilel Omrani, Gautier Viaud, Céline Hudelot, Pierre Colombo (*ICLR 2025*, [arXiv:2407.01449](https://arxiv.org/abs/2407.01449)).

@@ -58,7 +58,7 @@ BitLens is a production Vision-RAG (VisRAG) engine built for dense financial doc
 
 ## Architecture
 
-![BitLens Architecture](docs/architecture.png)
+![BitLens Architecture](Bitlens.png)
 
 > Want the deep dive? See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for Mermaid sequence and dataflow diagrams, module-by-module code pointers, and quantization tradeoffs.
 
@@ -257,3 +257,23 @@ pytest -v
 * [ ] 60-second UI & citation walkthrough video
 * [ ] Exact/semantic query cache (`(department_id, doc_id, query)`) for `<15 ms` repeat queries
 * [ ] Runtime latency & user feedback telemetry logging in Neon Postgres
+
+---
+
+## References & Citations
+
+BitLens's OCR-free visual patch indexing and late-interaction `MAX_SIM` retrieval architecture is built on the official **ColPali** framework:
+
+> **ColPali: Efficient Document Retrieval with Vision Language Models**  
+> Manuel Faysse, Hugues Sibille, Tony Wu, Bilel Omrani, Gautier Viaud, Céline Hudelot, Pierre Colombo  
+> *ICLR 2025* • [arXiv:2407.01449](https://arxiv.org/abs/2407.01449)
+
+```bibtex
+@inproceedings{faysse2025colpali,
+  title={ColPali: Efficient Document Retrieval with Vision Language Models},
+  author={Faysse, Manuel and Sibille, Hugues and Wu, Tony and Omrani, Bilel and Viaud, Gautier and Hudelot, C{\'e}line and Colombo, Pierre},
+  booktitle={International Conference on Learning Representations (ICLR)},
+  year={2025},
+  url={https://arxiv.org/abs/2407.01449}
+}
+```
