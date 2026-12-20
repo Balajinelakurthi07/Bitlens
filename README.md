@@ -4,7 +4,9 @@
 
 [Watch the 21-second walkthrough](docs/media/bitlens-launch.mp4) · [Try locally](#try-the-guided-demo) · [Architecture](docs/ARCHITECTURE.md) · [Benchmarks](benchmarks/BENCHMARK_REPORT.md)
 
-[![BitLens landing page with the Marlow operating margin chart](docs/media/home.png)](docs/media/bitlens-launch.mp4)
+![BitLens animated concept showing search, streaming and source inspection](docs/media/bitlens-demo.gif)
+
+*45-second concept animation with illustrative figures.* [Watch the recorded interface](docs/media/bitlens-launch.mp4) · [View the landing page](docs/media/home.png)
 
 ## Why visual retrieval?
 
@@ -16,23 +18,11 @@ Imagine a chart where the labels **12%** and **15%** sit above the Q3 and Q4 bar
 
 The guided demo uses a fictional report, three prewritten answers and an illustrative scan. It runs entirely in the browser. The signed-in workspace uses the actual retrieval and generation services.
 
-<details>
-<summary>Watch the original 45-second concept animation</summary>
-
-![Illustration of page retrieval, generation and evidence inspection with sample data](docs/media/bitlens-demo.gif)
-
-The animation illustrates the workflow. The live retriever ranks pages. It does not compute localized patch heatmaps.
-
-</details>
-
-<details>
-<summary>Explore the Solar, Aurora and Prism motion designs</summary>
+### Solar, Aurora and Prism
 
 ![Three color treatments for the BitLens animated indicator](docs/media/bitlens-neon.gif)
 
 The web interface respects reduced-motion preferences.
-
-</details>
 
 ## How it works
 
