@@ -1,10 +1,10 @@
 # BitLens system architecture
 
-[![Original BitLens architecture](architecture.png)](architecture.png)
+[![BitLens system architecture](../Bitlens.png)](../Bitlens.png)
 
-[Full-size PNG](architecture.png) · [Project structure](../README.md#project-structure) · [Research citation](../README.md#references--citations)
+[Full-size PNG](../Bitlens.png) · [Project structure](../README.md#project-structure) · [Research citation](../README.md#references--citations)
 
-The diagram preserves the original design, including its model label and latency target. Current deployments can use different Gemini models, inference hardware and storage providers.
+The diagram covers access control, ingestion, storage, retrieval, evaluation and the split-screen interface. The Gemini model is configurable. The current streaming path runs the optional judge in the background.
 
 ## 1. Offline indexing
 

@@ -20,11 +20,11 @@ The browser demo includes a single Tesla page and three prewritten answers. The 
 
 ## Architecture
 
-[![Original BitLens architecture showing offline page indexing and online visual retrieval](docs/architecture.png)](docs/architecture.png)
+[![BitLens architecture from access control and ingestion through visual retrieval, evaluation and cited answers](Bitlens.png)](Bitlens.png)
 
-[Open the original diagram at full size](docs/architecture.png) · [Implementation notes](docs/ARCHITECTURE.md)
+[Open the diagram at full size](Bitlens.png) · [Implementation notes](docs/ARCHITECTURE.md)
 
-The diagram shows the original design. The model label and search latency target reflect that version. The current app uses a configurable Gemini model, signed department access, streamed answers and a background evaluator.
+The diagram follows a report from upload to a cited answer. In the current implementation, signed sessions determine department access and the optional judge evaluates answers in the background after streaming.
 
 ### How it works
 
@@ -83,8 +83,8 @@ Bitlens/
 │   ├── eval_financebench.py   # Evidence page retrieval
 │   ├── eval_llm_judge.py      # Answer evaluation
 │   └── BENCHMARK_REPORT.md    # FP32 and binary retrieval results
+├── Bitlens.png                # System architecture diagram
 ├── docs/
-│   ├── architecture.png       # Original system diagram
 │   ├── ARCHITECTURE.md        # Design and implementation notes
 │   └── media/                 # Video, screenshots and animations
 ├── tests/                     # API, retrieval, rendering and evaluation tests
