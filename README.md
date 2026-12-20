@@ -2,11 +2,11 @@
 
 **Ask the report. See the source.** Search financial charts, tables and footnotes as page images, then check the answer against the original PDF.
 
-[Watch the 21-second walkthrough](docs/media/bitlens-launch.mp4) · [Try locally](#try-the-guided-demo) · [Architecture](docs/ARCHITECTURE.md) · [Benchmarks](benchmarks/BENCHMARK_REPORT.md)
+[Try the live demo](https://bitlens.onrender.com/#demo) · [Watch in 1080p with sound](https://github.com/Balajinelakurthi07/Bitlens/raw/refs/heads/main/docs/media/BitLens-X-1080p.mp4) · [Architecture](#architecture) · [Project structure](#project-structure) · [Benchmarks](#retrieval-results) · [Paper and BibTeX](#references--citations)
 
-![BitLens animated concept showing search, streaming and source inspection](docs/media/bitlens-demo.gif)
+[![29-second recording of BitLens answering a Tesla question and opening the cited page](docs/media/bitlens-walkthrough.gif)](https://github.com/Balajinelakurthi07/Bitlens/raw/refs/heads/main/docs/media/BitLens-X-1080p.mp4)
 
-*45-second concept animation with illustrative figures.* [Watch the recorded interface](docs/media/bitlens-launch.mp4) · [View the landing page](docs/media/home.png)
+*Signed-in session · 29 seconds · Wait time shortened. The column outlines are video annotations.* [Download the original MP4](docs/media/BitLens-X-1080p.mp4)
 
 ## Why visual retrieval?
 
@@ -18,27 +18,21 @@ Imagine a chart where **1.4%** and **2.6%** sit above the Q2 and Q3 bars. A text
 
 The browser demo includes a single Tesla page and three prewritten answers. The signed-in workspace searches authorized documents and streams Gemini output.
 
-### Solar, Aurora and Prism
+## Architecture
 
-![Three color treatments for the BitLens animated indicator](docs/media/bitlens-neon.gif)
+[![Original BitLens architecture showing offline page indexing and online visual retrieval](docs/architecture.png)](docs/architecture.png)
 
-The web interface respects reduced-motion preferences.
+[Open the original diagram at full size](docs/architecture.png) · [Implementation notes](docs/ARCHITECTURE.md)
 
-## How it works
+The diagram shows the original design. The model label and search latency target reflect that version. The current app uses a configurable Gemini model, signed department access, streamed answers and a background evaluator.
 
-```mermaid
-flowchart LR
-  PDF[PDF pages] --> Images[Rendered images]
-  Images --> Encoder[ColQwen2.5]
-  Encoder --> Index[Qdrant multivectors]
-  Ask[Question] --> Tokens[Query embeddings]
-  Tokens --> Rank[Filtered MaxSim search]
-  Index --> Rank
-  Rank --> Context[Matches + neighbors]
-  Context --> Vision[Gemini]
-  Vision --> UI[Streamed answer and citations]
-  Vision --> Judge[Background model evaluation]
-```
+### How it works
+
+1. **Index the report.** FastAPI checks the PDF hash within the department. For a new report, PDFium renders each page and ColQwen2.5 encodes it as a set of vectors. BitLens stores page images separately from the Qdrant index.
+2. **Find the evidence.** The same encoder represents the question as token vectors. Qdrant filters eligible documents, ranks their pages, and returns the strongest matches. The retriever adds nearby pages when space allows.
+3. **Answer and verify.** Gemini reads the selected images. The browser receives the source list first, then the answer. Click a citation to inspect the page. The optional evaluation runs after generation.
+
+### Engineering choices
 
 - **Retrieval** uses ColPali-style late interaction. For each query token, MaxSim finds its best visual patch match on a page, then sums those similarities to rank pages.
 - **Storage** uses binary quantization with oversampling and full-precision rescoring. One bit per component uses 1/32 of the raw FP32 representation. The original vectors, index and application still consume storage and memory.
@@ -56,6 +50,48 @@ NDCG@5 measures ranking quality. These are recorded experiments from the [benchm
 | FinanceBench | 0.6131 | 0.6131 | 0.0000 |
 
 [Evaluation scripts and saved results](benchmarks/) · [Detailed architecture](docs/ARCHITECTURE.md)
+
+## Project structure
+
+```text
+Bitlens/
+├── src/
+│   ├── main.py                 # FastAPI, sessions, upload jobs and streaming
+│   ├── config.py               # Model and service configuration
+│   ├── pdf_processor.py        # PDFium rendering and JPEG preparation
+│   ├── storage.py              # R2, S3-compatible or local page storage
+│   ├── encoder.py              # ColQwen2.5 client and local inference
+│   ├── modal_encoder.py        # Serverless GPU worker
+│   ├── vector_store.py         # Qdrant, MaxSim, binary quantization and filters
+│   ├── retriever.py            # Document diversity and neighboring pages
+│   ├── generator.py            # Gemini generation and source references
+│   ├── judge.py                # Citation checks and visual evaluation
+│   └── cache.py                # In-memory query cache
+├── web/
+│   ├── src/
+│   │   ├── main.tsx           # React landing page and authentication
+│   │   ├── Workspace.tsx      # Chat, citations and evidence viewer
+│   │   ├── Ingestion.tsx      # Upload and indexing progress
+│   │   ├── Visual.tsx         # Demo questions, charts and motion
+│   │   ├── api.ts             # HTTP client and streaming renderer
+│   │   └── style.css          # Responsive styles and animations
+│   ├── vite.config.ts         # Frontend build and local API proxy
+│   └── smoke.mjs              # Desktop and mobile browser checks
+├── benchmarks/
+│   ├── eval_tatdqa.py         # Table retrieval
+│   ├── eval_vidore_v3.py      # Financial report retrieval
+│   ├── eval_financebench.py   # Evidence page retrieval
+│   ├── eval_llm_judge.py      # Answer evaluation
+│   └── BENCHMARK_REPORT.md    # FP32 and binary retrieval results
+├── docs/
+│   ├── architecture.png       # Original system diagram
+│   ├── ARCHITECTURE.md        # Design and implementation notes
+│   └── media/                 # Video, screenshots and animations
+├── tests/                     # API, retrieval, rendering and evaluation tests
+├── requirements.txt           # Development dependencies
+├── requirements-prod.txt      # Remote-inference deployment dependencies
+└── Dockerfile                 # Vite build and FastAPI runtime
+```
 
 ## Try the guided demo
 
@@ -126,3 +162,41 @@ npm --prefix web test
 ```
 
 Tests mock model calls. Verify the configured GPU, index, storage and Gemini model together before advertising live inference.
+
+## Evaluation and verification
+
+The benchmark runners use external datasets and inference services. Review the individual [scripts](benchmarks/) before running them with billable credentials.
+
+```sh
+python -m benchmarks.eval_tatdqa --limit 100
+python -m benchmarks.eval_vidore_v3 --limit 50
+python -m benchmarks.eval_financebench --limit 25
+python -m benchmarks.eval_llm_judge --mode financebench --limit 10
+```
+
+<details>
+<summary>Original concept and motion studies</summary>
+
+![45-second concept animation with illustrative data](docs/media/bitlens-demo.gif)
+
+![Solar, Aurora and Prism motion studies](docs/media/bitlens-neon.gif)
+
+</details>
+
+## References & Citations
+
+BitLens adapts the visual late-interaction approach introduced in **ColPali**. The implementation uses the [ColQwen2.5 checkpoint](https://huggingface.co/vidore/colqwen2.5-v0.2) for page and query embeddings. The original paper describes the retrieval method. The application, deployment and benchmark results above are specific to BitLens.
+
+> **ColPali: Efficient Document Retrieval with Vision Language Models**<br>
+> Manuel Faysse, Hugues Sibille, Tony Wu, Bilel Omrani, Gautier Viaud, Céline Hudelot, Pierre Colombo<br>
+> *ICLR 2025* • [arXiv:2407.01449](https://arxiv.org/abs/2407.01449)
+
+```bibtex
+@inproceedings{faysse2025colpali,
+  title={ColPali: Efficient Document Retrieval with Vision Language Models},
+  author={Faysse, Manuel and Sibille, Hugues and Wu, Tony and Omrani, Bilel and Viaud, Gautier and Hudelot, C{\'e}line and Colombo, Pierre},
+  booktitle={International Conference on Learning Representations (ICLR)},
+  year={2025},
+  url={https://arxiv.org/abs/2407.01449}
+}
+```

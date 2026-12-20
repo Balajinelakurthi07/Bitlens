@@ -1,90 +1,18 @@
-# BitLens System Architecture
+# BitLens system architecture
 
-BitLens decouples **offline visual page indexing** from **low-latency online retrieval and synthesis**, avoiding brittle OCR pipelines while keeping multi-vector RAM usage 32x smaller than unquantized ColPali/ColQwen deployments.
+[![Original BitLens architecture](architecture.png)](architecture.png)
 
----
+[Full-size PNG](architecture.png) · [Project structure](../README.md#project-structure) · [Research citation](../README.md#references--citations)
 
-## 1. End-to-End Full-Stack Dataflow
+The diagram preserves the original design, including its model label and latency target. Current deployments can use different Gemini models, inference hardware and storage providers.
 
-![BitLens System Architecture](../Bitlens.png?v=2)
+## 1. Offline indexing
 
-```mermaid
-flowchart LR
-    subgraph Entry["1. User & RBAC Entry"]
-        UI["React UI<br/>(web/src/main.tsx)"] -->|"Bearer token"| Auth["Session authorization<br/>(src/main.py)"]
-        UI -->|"POST /api/upload (202 Accepted)"| Auth
-    end
+The server derives access from a signed session and checks the SHA-256 of the upload within the selected department. New pages are rendered, saved and encoded. Qdrant holds the multivectors and document metadata. PostgreSQL can persist user accounts. A completed upload invalidates the query cache.
 
-    subgraph Ingest["2. Offline Async Ingestion"]
-        Auth -->|"BackgroundTasks + Job Registry"| Render["PDF Rasterizer<br/>(150 DPI JPEG)"]
-        Render -->|"24-Page RPC Chunks"| Modal1["Modal GPU Worker<br/>(ColQwen2.5 3B)"]
-    end
+## 2. Online retrieval and synthesis
 
-    subgraph Persist["3. Neon / R2 / Qdrant Persistence"]
-        Render -->|"JPEG Bytes"| R2[("Cloudflare R2<br/>Page Images")]
-        Modal1 -->|"1-Bit RAM + FP32 Disk"| Qdrant[("Qdrant Vector DB<br/>MAX_SIM + ACLs")]
-        Render -.->|"Doc & Tenant Metadata"| Neon[("Neon / Payload<br/>Document Registry")]
-    end
-
-    subgraph Online["4. RBAC + Cache + Retriever + Gemini VLM"]
-        Auth -->|"POST /api/query/stream"| Cache{"QueryCache<br/>(LRU + 1h TTL)"}
-        Cache -->|"HIT"| Output
-        Cache -->|"MISS"| Modal2["Modal GPU<br/>Query Tokens"]
-        Modal2 --> Search["Qdrant MAX_SIM Search<br/>(ACL Filter + 8x Rescore)"]
-        Qdrant -.-> Search
-        Search --> Expand["Neighbor Expansion<br/>[N, N+1, N-1]"]
-        Expand --> Fetch["Fetch Page Images"]
-        R2 -.-> Fetch
-        Fetch --> VLM["Gemini 3.5 Flash Lite<br/>(High-Res Vision)"]
-        VLM -->|"Store in Cache"| Cache
-    end
-
-    subgraph Output["5. Split-Screen UI Output"]
-        VLM --> Synth["Left Pane: Grounded Answer<br/>+ Document and page citations"]
-        Fetch --> Insp["Right Pane: Visual Inspector<br/>+ /api/pages/{doc_id}/{page}"]
-    end
-```
-
----
-
-## 2. Online Request Sequence
-
-```mermaid
-sequenceDiagram
-    actor User
-    participant UI as React UI (web/src/main.tsx)
-    participant API as FastAPI + RBAC (src/main.py)
-    participant Cache as QueryCache (src/cache.py)
-    participant Enc as UnifiedColQwenEncoder (src/encoder.py)
-    participant Modal as Modal GPU (src/modal_encoder.py)
-    participant Qdrant as Qdrant Cloud (src/vector_store.py)
-    participant R2 as Cloudflare R2 (src/storage.py)
-    participant Gemini as Gemini 3.5 Flash Lite (src/generator.py)
-
-    User->>UI: Sign in & Ask Query
-    UI->>API: POST /api/query/stream (Bearer token, query, doc_id)
-    API->>Cache: get(role, dept_id, doc_id, normalized_query)
-    alt Cache Hit
-        Cache-->>API: Cached JSON response
-        API-->>UI: Sources, cached text, done
-    else Cache Miss
-        API->>Enc: encode_query(query)
-        Enc->>Modal: encode_queries.remote([query])
-        Modal-->>Enc: query_multivector [num_tokens, 128] (FP32)
-        API->>Qdrant: query_points(MAX_SIM, filter=allowed_depts, oversampling=8.0, rescore=True)
-        Qdrant-->>API: Top-K seed hits (doc_id, page_num, score)
-        Note over API: Expand neighbors [N, N+1, N-1] & sort in reading order
-        API->>R2: Fetch page JPEGs
-        R2-->>API: Page images (RGB)
-        API->>Gemini:  generate_content_stream(interleaved [Page X] + JPEGs, MEDIA_RESOLUTION_HIGH)
-        Gemini-->>API: Answer chunks with source IDs
-        API-->>UI: Stream answer chunks
-        API->>Cache: set(..., response)
-        API-->>UI: Done and telemetry
-    end
-```
-
----
+The API checks the query cache before encoding the question. Qdrant applies department and optional document filters before scoring. The retriever selects matches, expands adjacent context and loads the original images. The streaming endpoint sends source metadata, generated text and completion metrics as newline-delimited JSON. The optional model evaluation runs in the background.
 
 ## 3. Module-by-Module Code Pointers
 
@@ -96,35 +24,21 @@ sequenceDiagram
 | `src/encoder.py` | Encoder client & fallback | Serializes `PIL.Image` pages into JPEG bytes in `24`-page RPC chunks (`batch_size=8`) and automatically falls back to local Apple Silicon `MPS` or `CPU` if Modal is unreachable. |
 | `src/vector_store.py` | Multi-vector DB & quantization | Configures Qdrant with `MultiVectorComparator.MAX_SIM`, `hnsw_config(m=0)`, `on_disk=True` (`FP32`), `BinaryQuantization(always_ram=True)`, `UUID5` idempotent upserts, and pre-filtered `department_id` ACLs. |
 | `src/retriever.py` | Retrieval & table expansion | Keys candidates by `(doc_id, page_num)` to prevent cross-document collisions, prioritizes `(p_num + 1, p_num - 1)` for forward-spilling tables, and sorts pages in ascending order. |
-| `src/generator.py` | Grounded VLM synthesis | Interleaves explicit `--- Document \| Page X ---` headers and RGB images, sends `MEDIA_RESOLUTION_HIGH` + `thinking_budget=1024` to Gemini 3.5 Flash Lite, and extracts `[Page X]` citations. |
+| `src/generator.py` | Grounded VLM synthesis | Sends labeled images to Gemini. Streaming uses source IDs such as `[S1]` to disambiguate repeated page numbers across documents. |
 | `src/judge.py` | VLM-as-a-Judge auditor | Performs deterministic `[Page X]` bounds checks + zero-temp JSON rubric scoring (`visual_faithfulness`, `citation_precision`, `answer_correctness`, `PASS`/`FAIL`) against retrieved page screenshots. |
 | `web/src/main.tsx` | React + TypeScript | Guided browser-only report, authenticated uploads, streamed Markdown and document-aware citations. |
 
 ---
 
-## 4. Key Engineering Tradeoffs
+## 4. Engineering trade-offs
 
-1. **Asymmetric Quantization (`FP32` Query vs. `1-Bit` Document) + `8.0x` Rescoring:**
-   - Quantizing both query and document vectors to 1-bit degrades fine-grained numerical table matching. Keeping queries in `float32`, scanning 1-bit document vectors in RAM, and rescoring the top `8.0x` candidates against `float32` vectors on disk preserves **>99.9% of FP32 NDCG@5** while shrinking index RAM by **32.0x** (`1.08 GB` $\rightarrow$ `33.9 MB` on 2,942 pages).
+- **Binary quantization.** The remote index oversamples candidates by 8× before rescoring with original vectors. The 1-bit representation is 32× smaller per component than FP32. See [benchmark measurements](../benchmarks/BENCHMARK_REPORT.md) for retrieval quality.
+- **Multivectors.** Qdrant uses MaxSim with HNSW disabled for the page vectors. This avoids maintaining a graph for every visual patch.
+- **Context.** The default budget is four pages for one report and up to six for multi-document retrieval. Direct matches take priority over adjacent pages.
 
-2. **Disabling HNSW (`m=0`) for Multi-Vector Collections:**
-   - Building an HNSW graph over ~768 vectors per page inflates ingestion time and RAM. With 1-bit binary vectors pinned in RAM (`~12 KB/page`), Qdrant's SIMD bitwise scan evaluates tens of thousands of pages in single-digit milliseconds without HNSW overhead.
+## 5. Answer evaluation
 
-3. **Neighbor Expansion Capped at 4 Pages (`max_expanded_pages=4`):**
-   - Expanding seed hits to `[N, N+1, N-1]` captures split financial tables (`+5.8%` Recall@5 on ViDoRe V3), while capping total images at 4 prevents VLM context dilution and keeps end-to-end latency tight.
-
----
-
-## 5. VLM-as-a-Judge Evaluation Architecture
-
-```mermaid
-flowchart LR
-    Inputs["Query + Retrieved Page JPEGs<br/>+ Generated Answer + Reference (Opt.)"] --> Bounds["Deterministic Citation Check<br/>([Page X] in retrieved_pages)"]
-    Inputs --> Judge["VLMJudge (src/judge.py)<br/>Gemini 3.5 Flash Lite (temp=0.0, JSON)"]
-    Bounds --> Gate{"Audit Gate<br/>(All Scores >= 4 & Valid Citations)"}
-    Judge --> Gate
-    Gate --> Report["Verdict: PASS / FAIL<br/>visual_faithfulness • citation_precision<br/>answer_correctness • rationale"]
-```
+The evaluator checks citation bounds and asks a vision model to rate faithfulness and citation precision. It can also score correctness when given a reference answer. The score is a diagnostic. Readers can inspect the cited images themselves.
 
 Run offline on FinanceBench or live against Qdrant Cloud via `benchmarks/eval_llm_judge.py`.
 
