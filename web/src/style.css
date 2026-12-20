@@ -836,3 +836,76 @@ th {
     letter-spacing: 1px;
   }
 }
+.evidence {
+  position: relative;
+}
+.evidence img {
+  display: block;
+}
+.bars span {
+  white-space: nowrap;
+  font-size: 3cqw;
+}
+.ingestion {
+  margin: 14px 20px 0;
+  padding: 15px 18px;
+  border: 1px solid #ffffff22;
+  border-radius: 16px;
+  background: linear-gradient(118deg, #221b1b, #161722 78%);
+  animation: enter 0.28s ease-out;
+}
+.ingestion .orb {
+  width: 35px;
+}
+.ingestion svg {
+  color: var(--accent);
+}
+.jobtext {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+}
+.jobtext small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-top: 3px;
+}
+.pipeline {
+  display: flex;
+  gap: 5px;
+  margin: 15px 0 7px;
+}
+.pipeline span {
+  background: #ffffff1c;
+  border-radius: 5px;
+  flex: 1;
+  height: 4px;
+}
+.pipeline .complete {
+  background: var(--accent);
+}
+.pipeline .running {
+  background: linear-gradient(
+    100deg,
+    #ff8552,
+    #ffb576,
+    #cd8eff,
+    #57e8ff,
+    #ff8552
+  );
+  background-size: 200% 100%;
+  animation: ingest 1.1s linear infinite;
+}
+@keyframes ingest {
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pipeline .running,
+  .ingestion {
+    animation: none;
+  }
+}

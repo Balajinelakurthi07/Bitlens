@@ -61,3 +61,36 @@ export async function* stream(
     await reader.cancel();
   }
 }
+
+// The provider and proxies can coalesce many words into one network chunk.
+// Read independently of painting, limiting the remaining animation to ~1 second.
+export function reveal(signal: AbortSignal, paint: (part: string) => void) {
+  let buffer = "",
+    timer: number | undefined;
+  const instant = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function tick() {
+    timer = undefined;
+    if (signal.aborted) return;
+    const size = Math.max(5, Math.ceil(buffer.length / 10));
+    const end = buffer.indexOf(" ", size - 1);
+    const cut = end >= 0 && end < size + 18 ? end + 1 : size;
+    paint(buffer.slice(0, cut));
+    buffer = buffer.slice(cut);
+    if (buffer) timer = window.setTimeout(tick, 32);
+  }
+  return {
+    push(text: string) {
+      if (signal.aborted) return;
+      if (instant) {
+        paint(text);
+        return;
+      }
+      buffer += text;
+      if (timer === undefined) tick();
+    },
+    async finish() {
+      while (timer !== undefined && !signal.aborted)
+        await new Promise((r) => setTimeout(r, 32));
+    },
+  };
+}

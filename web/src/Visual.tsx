@@ -9,70 +9,48 @@ export function Orb({ tone = "solar" }: { tone?: string }) {
     </span>
   );
 }
-export const reports = [
-  {
-    title: "Operating margin",
-    unit: "%",
-    values: [9, 11, 12, 15],
-    question: "How did operating margin change?",
-    answer:
-      "Operating margin rose **3 percentage points**, from 12% in Q3 to 15% in Q4.",
-  },
-  {
-    title: "Revenue",
-    unit: "$M",
-    values: [64, 72, 80, 90],
-    question: "How fast did revenue grow?",
-    answer:
-      "Revenue rose from $80M to $90M, up **12.5%** quarter over quarter.",
-  },
-  {
-    title: "Free cash flow",
-    unit: "$M",
-    values: [6, 8, 10, 14],
-    question: "What was Q4 free cash flow?",
-    answer: "Free cash flow reached **$14M** in Q4, up $4M from Q3.",
-  },
+const questions = [
+  "How did operating margin change from Q2 to Q3 2026?",
+  "How did Tesla total revenues change from Q2 to Q3 2026?",
+  "What was Tesla free cash flow in Q3 2026?",
 ];
-export function Report({ page = 1, mark = false, scan = false }) {
-  const { title, unit, values } = reports[page - 1];
+const answers = [
+  "Tesla’s operating margin rose **1.2 percentage points**, from 1.4% in Q2 to 2.6% in Q3 2026.",
+  "Total revenue fell **$190 million** (0.67%), from $28.236 billion in Q2 to $28.046 billion in Q3 2026.",
+  "Tesla reported **$1.531 billion** of free cash flow in Q3 2026. Operating cash flow was $6.263 billion and capital expenditures were $4.732 billion.",
+];
+export const reports = questions.map((question, i) => ({
+  question,
+  answer: answers[i],
+}));
+function Report() {
+  const values = [5.7, 4.2, 1.4, 2.6];
+  const title = "Operating margin";
   return (
     <div className="paper">
       <div className="row">
-        <b>◩ &nbsp; MARLOW</b>
-        <span>Q4 &nbsp; / &nbsp; 2026</span>
+        <b>◩ &nbsp; TESLA</b>
+        <span>Q3 &nbsp; / &nbsp; 2026</span>
       </div>
       <h3>{title}</h3>
-      <small>
-        Quarterly results · {unit === "%" ? "Percent" : "USD millions"}
-      </small>
+      <small>Quarterly results · Percent</small>
       <div className="bars">
         {values.map((v, i) => (
-          <div key={i} style={{ height: (v / values[3]) * 75 + "%" }}>
-            <b>
-              {v}
-              {unit === "%" ? "%" : ""}
-            </b>
-            <span>Q{i + 1}</span>
+          <div key={i} style={{ height: (v / values[0]) * 75 + "%" }}>
+            <b>{v}%</b>
+            <span>{["Q4 ’25", "Q1 ’26", "Q2 ’26", "Q3 ’26"][i]}</span>
           </div>
         ))}
       </div>
-      <div className={"table " + (mark ? "marked" : "")}>
+      <div className="table marked">
         <span>{title}</span>
-        <b>
-          Q3 &nbsp; {values[2]}
-          {unit === "%" ? "%" : ""}
-        </b>
-        <b>
-          Q4 &nbsp; {values[3]}
-          {unit === "%" ? "%" : ""}
-        </b>
+        <b>Q2 &nbsp; {values[2]}%</b>
+        <b>Q3 &nbsp; {values[3]}%</b>
       </div>
       <footer className="row">
-        <span>Illustrative financial report</span>
-        <span>0{page} / 03</span>
+        <span>Tesla Q3 update · Redrawn</span>
+        <span>04 / 33</span>
       </footer>
-      {scan && <div className="scan" />}
     </div>
   );
 }
@@ -117,7 +95,7 @@ export function HeroArt() {
     <div className="art" aria-hidden>
       <Orbit />
       <div className="sheet">
-        <Report mark />
+        <Report />
       </div>
       <div className="glass">
         <div className="inline">
@@ -125,11 +103,11 @@ export function HeroArt() {
           BitLens <small>Sample answer</small>
         </div>
         <p>
-          Operating margin rose <strong>3 percentage points</strong> from Q3 to
-          Q4.
+          Operating margin rose <strong>1.2 percentage points</strong> from Q2
+          to Q3.
         </p>
         <span className="inline">
-          <FileText size={14} /> Marlow Q4 · p. 1 <ArrowUpRight size={14} />
+          <FileText size={14} /> Tesla Q3 · p. 4 <ArrowUpRight size={14} />
         </span>
       </div>
     </div>

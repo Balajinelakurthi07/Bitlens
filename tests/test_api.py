@@ -109,6 +109,8 @@ def test_async_upload_returns_202_and_completes_job():
 
     with patch("src.main.storage_service.upload_page", return_value="/tmp/page_1.jpg"), \
          patch("src.main.encoder.encode_images", return_value=[[[0.1] * 128]]), \
+         patch("src.main.vector_store.find_pdf", return_value=None), \
+         patch("src.main.vector_store.publish_pdf"), \
          patch("src.main.vector_store.upsert_pages") as mock_upsert:
         res = client.post(
             "/api/upload",
@@ -394,3 +396,92 @@ def test_sdk_stream_keeps_source_ids_and_stops_on_truncation():
                 with pytest.raises(RuntimeError):
                     list(stream)
         assert sdk.models.generate_content_stream.call_count == 2
+
+
+def test_identical_pdf_skips_render_and_embedding_even_when_renamed(tmp_path):
+    from src.vector_store import QdrantVectorStore
+    from src.pdf_processor import pdf_processor
+
+    store = QdrantVectorStore(url=None, path=str(tmp_path))
+    raw = _make_sample_pdf_bytes()
+
+    def upload(name, data=raw, role="finance"):
+        res = client.post("/api/upload", headers=auth(role),
+                          files={"file": (name, data, "application/pdf")})
+        assert res.status_code == 202
+        return client.get("/api/jobs/" + res.json()["job_id"], headers=auth(role)).json()
+
+    with patch("src.main.vector_store", store), patch(
+        "src.main.storage_service.upload_page", return_value="url"
+    ), patch("src.main.encoder.encode_images", return_value=[[[0.1] * 128]]) as encode, patch(
+        "src.main.pdf_processor.rasterize_pdf", wraps=pdf_processor.rasterize_pdf
+    ) as render:
+        first = upload("first.pdf")
+        assert first["stage"] == "ready"
+        again = upload("rename.pdf")
+        assert again["duplicate"] and again["doc_id"] == first["doc_id"]
+        assert render.call_count == encode.call_count == 1
+        assert upload("first.pdf", role="legal")["doc_id"] != first["doc_id"]
+        assert upload("first.pdf", raw + b"\n% revision")["doc_id"] != first["doc_id"]
+        assert encode.call_count == 3
+        assert len(store.list_documents(["finance"])) == 2
+        assert len(store.list_documents(["legal"])) == 1
+    store.client.close()
+
+
+def test_concurrent_duplicate_shares_job_and_failure_allows_retry():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    raw = _make_sample_pdf_bytes()
+    started, release = Event(), Event()
+
+    def delayed(*args):
+        started.set()
+        assert release.wait(10)
+        return None
+
+    def upload():
+        return client.post("/api/upload", headers=auth(),
+                           files={"file": ("same.pdf", raw, "application/pdf")}).json()
+
+    with patch("src.main.vector_store.find_pdf", side_effect=delayed), patch(
+        "src.main.storage_service.upload_page", return_value="url"
+    ), patch("src.main.encoder.encode_images", side_effect=[RuntimeError(), [[[0.1] * 128]]]) as encode, patch(
+        "src.main.vector_store.upsert_pages"
+    ), patch("src.main.vector_store.publish_pdf"), ThreadPoolExecutor(1) as pool:
+        first = pool.submit(upload)
+        try:
+            assert started.wait(5)
+            second = upload()
+            assert second["joined"]
+        finally:
+            release.set()
+        assert first.result()["job_id"] == second["job_id"]
+        retry = upload()
+        assert retry["job_id"] != second["job_id"]
+        assert retry["doc_id"] == second["doc_id"]
+        assert client.get("/api/jobs/" + retry["job_id"], headers=auth()).json()["stage"] == "ready"
+        assert encode.call_count == 2
+
+
+def test_pending_and_archived_pages_are_not_retrieved(tmp_path):
+    from src.vector_store import QdrantVectorStore
+    store = QdrantVectorStore(url=None, path=str(tmp_path))
+    vector = [[0.1] * 128]
+    record = dict(doc_id="report", page_num=1, total_pages=1, department_id="finance",
+                  pdf_sha256="a" * 64, multivector=vector)
+    try:
+        store.upsert_pages([record])
+        assert store.list_documents(["finance"]) == []
+        assert store.find_pdf("finance", record["pdf_sha256"]) is None
+        assert not store.search(vector, allowed_department_ids=["finance"])
+        store.publish_pdf("report", "finance", record["pdf_sha256"])
+        assert len(store.search(vector, allowed_department_ids=["finance"])) == 1
+        points, _ = store.client.scroll(store.collection_name)
+        store.client.set_payload(store.collection_name, {"ingestion_state": "duplicate"},
+                                 points=[points[0].id])
+        assert not store.search(vector, allowed_department_ids=["finance"])
+        assert not store.list_documents(["finance"])
+        assert not store.find_pdf("finance", record["pdf_sha256"])
+    finally:
+        store.client.close()

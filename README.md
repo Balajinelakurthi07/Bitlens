@@ -10,13 +10,13 @@
 
 ## Why visual retrieval?
 
-Imagine a chart where the labels **12%** and **15%** sit above the Q3 and Q4 bars. A text extractor can preserve both numbers while losing their relationship to the quarters. BitLens indexes the page visually so the model can inspect the chart alongside its labels.
+Imagine a chart where **1.4%** and **2.6%** sit above the Q2 and Q3 bars. A text extractor can preserve both numbers while losing their relationship to the quarters. BitLens indexes the page visually so the model can inspect the chart alongside its labels.
 
-**Try it** — choose “How did operating margin change?” in the guided demo. Open the citation and check the two bars. The difference is **3 percentage points**, equivalent to a **25% relative increase**.
+**Try it** — choose the operating margin question. Tesla’s Q3 2026 update reports 1.4% for Q2 and 2.6% for Q3 on page 4, a rise of **1.2 percentage points**.
 
-![Two guided answers and a highlighted row on page two of the fictional Marlow report](docs/media/workspace.png)
+![Tesla Q3 financial summary and source citations](docs/media/workspace.png)
 
-The guided demo uses a fictional report, three prewritten answers and an illustrative scan. It runs entirely in the browser. The signed-in workspace uses the actual retrieval and generation services.
+The browser demo includes a single Tesla page and three prewritten answers. The signed-in workspace searches authorized documents and streams Gemini output.
 
 ### Solar, Aurora and Prism
 
@@ -102,6 +102,12 @@ uvicorn src.main:app --host 127.0.0.1 --port 8000
 ```
 
 Open [BitLens](http://127.0.0.1:8000), select **Sign in → Have an invitation?**, create an account, and upload a PDF you can share with the configured providers. Uploads are limited to 32 MiB and 250 pages. Wait for indexing before asking a question. Each query is independent.
+
+### Upload progress and duplicate detection
+
+The upload panel tracks transfer, duplicate checks, rendering, page storage, encoding and indexing. BitLens compares the SHA-256 of the original PDF bytes within the selected department. Renaming a file preserves its identity. Modified files receive a new ID.
+
+A repeat upload opens the existing report. Simultaneous uploads share an in-process job in the single-worker deployment. Failed batches stay out of search until a retry completes. Older records need a verified PDF hash before duplicate detection can match them.
 
 ### API and operations
 

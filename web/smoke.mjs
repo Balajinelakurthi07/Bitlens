@@ -14,13 +14,13 @@ try {
       p.screenshot({ path: "/tmp/bitlens-" + stage + width + ".png" });
     await shot("home");
     await p.getByText("Try the demo").click();
-    await p.getByText("How fast did revenue grow?").click();
+    await p
+      .getByText("How did Tesla total revenues change from Q2 to Q3 2026?")
+      .click();
     await p.getByText("Behind this answer").waitFor();
     await p.locator(".cite").click();
-    await p.locator(".marked").waitFor();
+    await p.getByAltText("Tesla Q3 2026 financial summary, page 4").waitFor();
     await shot("demo");
-    await p.getByLabel("Next page").click();
-    await p.getByText("Page 3 of 3").waitFor();
     await p.getByRole("button", { name: "Sign in" }).click();
     await p.locator("dialog").waitFor();
     await p.keyboard.press("Escape");
@@ -32,6 +32,8 @@ try {
       page_num: 8,
       score: 1,
     };
+    let uploads = 0,
+      polls = 0;
     await p.route("**/api/**", async (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === "/api/auth/login")
@@ -44,6 +46,29 @@ try {
         return route.fulfill({
           json: { user: { full_name: "Test", department_id: "finance" } },
         });
+      if (path === "/api/upload") {
+        uploads++;
+        return route.fulfill({
+          json: {
+            ...fixture,
+            job_id: "1",
+            stage: "checking",
+            message: "Checking for duplicate reports",
+          },
+        });
+      }
+      if (path === "/api/jobs/1") {
+        polls++;
+        return route.fulfill({
+          json: {
+            ...fixture,
+            stage: polls <= 3 ? "encoding" : "ready",
+            message: "Encoding visual patches",
+            completed_pages: 4,
+            duplicate: uploads === 2,
+          },
+        });
+      }
       if (path === "/api/documents")
         return route.fulfill({ json: { documents: [fixture] } });
       if (path.startsWith("/api/pages/"))
@@ -73,6 +98,20 @@ try {
     await p.getByPlaceholder("Work email").fill("test@example.org");
     await p.getByPlaceholder("Password").fill("test-login");
     await p.locator("dialog form button").click();
+    const upload = () =>
+      p
+        .locator("input[type=file]")
+        .setInputFiles({
+          name: "Annual.pdf",
+          mimeType: "application/pdf",
+          buffer: Buffer.from("mock"),
+        });
+    await upload();
+    await p.getByText("4 / 9 pages").waitFor();
+    await shot("ingestion");
+    await p.getByText("Report ready").waitFor();
+    await upload();
+    await p.getByText("Already indexed · Using existing report").waitFor();
     await p.getByPlaceholder("Ask about your reports…").fill("Revenue?");
     await p.getByLabel("Send", { exact: true }).click();
     await p.getByText("Quarter.pdf · p. 8 ↗").click();

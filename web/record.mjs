@@ -34,11 +34,15 @@ try {
   await record(3);
   await click(p.getByText("Try the demo"));
   await record(2);
-  await click(p.getByText("How did operating margin change?"));
+  await click(
+    p.getByText("How did operating margin change from Q2 to Q3 2026?"),
+  );
   await record(4);
   await click(p.locator(".cite").first());
   await record(2);
-  await click(p.getByText("How fast did revenue grow?"));
+  await click(
+    p.getByText("How did Tesla total revenues change from Q2 to Q3 2026?"),
+  );
   await record(4);
   await click(p.locator(".cite").last());
   await record(2);

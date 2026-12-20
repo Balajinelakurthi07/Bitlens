@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -254,6 +254,7 @@ user_store = UserStore()
 # ---------------------------------------------------------------------------
 _jobs_lock = threading.RLock()
 _jobs: Dict[str, Dict[str, Any]] = {}
+_active_uploads: Dict[tuple[str, str], str] = {}
 
 
 def _set_job(job_id: str, **updates: Any) -> None:
@@ -363,39 +364,56 @@ def _run_ingestion_job(
     doc_name: str,
     department_id: str,
     pdf_bytes: bytes,
+    digest: str,
 ) -> None:
     t0 = time.perf_counter()
     try:
+        existing = vector_store.find_pdf(department_id, digest)
+        if existing:
+            _set_job(job_id, **existing, stage="ready", duplicate=True,
+                     message="Already indexed. Opened the existing report.")
+            return
+
         _set_job(
             job_id,
             stage="rendering",
-            message="Rendering 150 DPI page images & uploading to Cloudflare R2",
+            message="Rendering PDF pages",
         )
         pages = pdf_processor.rasterize_pdf(pdf_source=pdf_bytes, doc_id=doc_id)
         total_pages = len(pages)
         if total_pages == 0:
             raise ValueError("Uploaded PDF contains zero pages.")
 
+        _set_job(job_id, total_pages=total_pages, completed_pages=0,
+                 stage="storing", message="Saving page images")
         for p in pages:
             p["image_url"] = storage_service.upload_page(
                 doc_id=doc_id,
                 page_num=p["page_num"],
                 image_bytes=p["bytes"],
             )
+            _set_job(job_id, completed_pages=p["page_num"])
 
         _set_job(
             job_id,
             stage="encoding",
             total_pages=total_pages,
-            message=f"Batch encoding {total_pages} visual pages via ColQwen2.5 on Modal GPU",
+            completed_pages=0, message="Encoding visual patches",
         )
         pil_images = [p["image"] for p in pages]
-        embeddings = encoder.encode_images(pil_images, batch_size=8)
+        embeddings = []
+        for offset in range(0, total_pages, 24):
+            batch = pil_images[offset:offset + 24]
+            encoded = encoder.encode_images(batch, batch_size=8)
+            if len(encoded) != len(batch):
+                raise ValueError("Incomplete page embeddings")
+            embeddings.extend(encoded)
+            _set_job(job_id, completed_pages=len(embeddings))
 
         _set_job(
             job_id,
             stage="indexing",
-            message="Quantizing 1-bit RAM vectors & upserting to Qdrant",
+            completed_pages=0, message="Indexing in Qdrant",
         )
         records = [
             {
@@ -405,11 +423,16 @@ def _run_ingestion_job(
                 "page_num": p["page_num"],
                 "total_pages": total_pages,
                 "multivector": emb,
+                "pdf_sha256": digest,
                 "image_url": p["image_url"],
             }
             for p, emb in zip(pages, embeddings)
         ]
-        vector_store.upsert_pages(records)
+        for offset in range(0, total_pages, 8):
+            chunk = records[offset:offset + 8]
+            vector_store.upsert_pages(chunk)
+            _set_job(job_id, completed_pages=offset + len(chunk))
+        vector_store.publish_pdf(doc_id, department_id, digest)
 
         query_cache.clear()
 
@@ -434,6 +457,9 @@ def _run_ingestion_job(
             elapsed_s=round(time.perf_counter() - t0, 2),
             message="Could not index this PDF.",
         )
+    finally:
+        with _jobs_lock:
+            _active_uploads.pop((department_id, digest), None)
 
 
 # ---------------------------------------------------------------------------
@@ -580,32 +606,23 @@ async def upload_pdf(
     if not pdf_bytes:
         raise HTTPException(status_code=400, detail="Uploaded PDF file is empty.")
 
-    job_id = str(uuid.uuid4())
-    doc_id = str(uuid.uuid4())
+    digest = hashlib.sha256(pdf_bytes).hexdigest()
+    key = (dept, digest)
+    with _jobs_lock:
+        running = _active_uploads.get(key)
+        if running:
+            return {**_get_job(running), "joined": True}
 
-    _set_job(
-        job_id,
-        doc_id=doc_id,
-        doc_name=filename,
-        department_id=dept,
-        stage="rendering",
-        total_pages=0,
-        elapsed_s=0.0,
-        message="Rendering 150 DPI page images & uploading to Cloudflare R2",
-    )
+        job_id = str(uuid.uuid4())
+        # Retrying a partial upload overwrites the same page IDs.
+        doc_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"bitlens:{dept}:{digest}"))
+        _active_uploads[key] = job_id
+        _set_job(job_id, doc_id=doc_id, doc_name=filename, department_id=dept,
+                 stage="checking", total_pages=0, completed_pages=0,
+                 elapsed_s=0.0, message="Checking for duplicate reports")
 
-    background_tasks.add_task(_run_ingestion_job, job_id, doc_id, filename, dept, pdf_bytes)
-
-    return JSONResponse(
-        status_code=202,
-        content={
-            "job_id": job_id,
-            "doc_id": doc_id,
-            "doc_name": filename,
-            "department_id": dept,
-            "stage": "rendering",
-        },
-    )
+    background_tasks.add_task(_run_ingestion_job, job_id, doc_id, filename, dept, pdf_bytes, digest)
+    return _get_job(job_id)
 
 
 @app.get("/api/jobs/{job_id}")
@@ -793,8 +810,8 @@ def stream_documents(request: Request, body: QueryRequest, background_tasks: Bac
             yield event("status", message="Searching pages")
             cached = query_cache.get(**key)
             if cached:
-                yield event("sources", pages=cached["pages"])
-                yield event("delta", text=cached["text"])
+                yield event("sources", pages=cached["pages"], cached=True)
+                yield event("delta", text=cached["text"], cached=True)
                 yield event("done", cached=True, audit_id=cached["audit_id"], total_ms=elapsed())
                 return
             pages = retriever.retrieve(query=query, top_k=body.top_k, doc_id=body.doc_id,

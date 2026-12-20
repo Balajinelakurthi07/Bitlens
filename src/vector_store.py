@@ -63,7 +63,7 @@ class QdrantVectorStore:
             )
             logger.info(f"Collection '{self.collection_name}' created successfully!")
 
-        for field_name in ("doc_id", "department_id"):
+        for field_name in ("doc_id", "department_id", "pdf_sha256", "ingestion_state"):
             try:
                 self.client.create_payload_index(
                     collection_name=self.collection_name,
@@ -72,6 +72,37 @@ class QdrantVectorStore:
                 )
             except Exception:
                 pass
+
+    @staticmethod
+    def _visible(must):
+        # Legacy records have no state. Keep those visible until explicitly archived.
+        return models.Filter(must=must, must_not=[
+            models.FieldCondition(key="ingestion_state", match=models.MatchAny(any=["pending", "duplicate"]))
+        ])
+
+    def find_pdf(self, department_id: str, digest: str):
+        points, _ = self.client.scroll(
+            collection_name=self.collection_name,
+            scroll_filter=self._visible([
+                models.FieldCondition(key="department_id", match=models.MatchValue(value=department_id)),
+                models.FieldCondition(key="pdf_sha256", match=models.MatchValue(value=digest)),
+            ]),
+            limit=1, with_payload=True, with_vectors=False,
+        )
+        if not points:
+            return None
+        payload = points[0].payload
+        return {k: payload[k] for k in ("doc_id", "doc_name", "department_id", "total_pages")}
+
+    def publish_pdf(self, doc_id: str, department_id: str, digest: str):
+        # One payload update after all vector batches have been acknowledged.
+        self.client.set_payload(
+            collection_name=self.collection_name, payload={"ingestion_state": "ready"},
+            points=models.Filter(must=[
+                models.FieldCondition(key=key, match=models.MatchValue(value=value))
+                for key, value in (("doc_id", doc_id), ("department_id", department_id), ("pdf_sha256", digest))
+            ]), wait=True,
+        )
 
     def upsert_pages(self, pages_records: List[Dict[str, Any]], batch_size: int = 8):
         """
@@ -100,6 +131,8 @@ class QdrantVectorStore:
                         "page_num": p["page_num"],
                         "total_pages": p["total_pages"],
                         "image_url": p.get("image_url", ""),
+                        **({"pdf_sha256": p["pdf_sha256"], "ingestion_state": "pending"}
+                           if p.get("pdf_sha256") else {}),
                     },
                 )
             )
@@ -138,7 +171,7 @@ class QdrantVectorStore:
             str_depts = [str(d) for d in allowed_department_ids]
             must_conditions.append(models.FieldCondition(key="department_id", match=models.MatchAny(any=str_depts)))
 
-        query_filter = models.Filter(must=must_conditions) if must_conditions else None
+        query_filter = self._visible(must_conditions)
 
         search_params = None
         if self.is_remote:
@@ -178,12 +211,12 @@ class QdrantVectorStore:
 
     def list_documents(self, allowed_department_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
         """Lists unique indexed documents filtered by allowed_department_ids."""
-        scroll_filter = None
+        must = []
         if allowed_department_ids is not None:
-            str_depts = [str(d) for d in allowed_department_ids]
-            scroll_filter = models.Filter(
-                must=[models.FieldCondition(key="department_id", match=models.MatchAny(any=str_depts))]
-            )
+            must.append(models.FieldCondition(
+                key="department_id", match=models.MatchAny(any=allowed_department_ids)
+            ))
+        scroll_filter = self._visible(must)
 
         docs: Dict[str, Dict[str, Any]] = {}
         offset = None

@@ -1,3 +1,4 @@
+import { Ingestion, type UploadJob } from "./Ingestion";
 import { useEffect, useRef, useState } from "react";
 import {
   ChevronLeft,
@@ -13,12 +14,13 @@ import {
 } from "lucide-react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
-import { Orb, Report, reports } from "./Visual";
-import { request, stream, type Doc, type Page } from "./api";
+import { Orb, reports } from "./Visual";
+import tesla from "./tesla-q3-page4.jpg";
+import { reveal, request, stream, type Doc, type Page } from "./api";
 const sample = {
   doc_id: "sample",
-  doc_name: "Marlow · Q4 2026",
-  total_pages: 3,
+  doc_name: "Tesla · Q3 2026",
+  total_pages: 33,
 };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function PageImage({ page }: { page: Page }) {
@@ -98,7 +100,7 @@ export function Workspace({
   const [docs, setDocs] = useState<Doc[]>(demo ? [sample] : []),
     [scope, select] = useState(""),
     [page, open] = useState<Page | undefined>(
-      demo ? { ...sample, page_num: 1 } : undefined,
+      demo ? { ...sample, page_num: 4 } : undefined,
     );
   const [zoom, size] = useState(100),
     [tab, switchTab] = useState(false),
@@ -106,7 +108,7 @@ export function Workspace({
     [turns, update] = useState<Turn[]>([]),
     [status, set] = useState(""),
     [error, warn] = useState(""),
-    [job, progress] = useState("");
+    [job, progress] = useState<UploadJob | null>(null);
   const abort = useRef<AbortController | null>(null),
     bottom = useRef<HTMLDivElement>(null);
   async function refresh() {
@@ -142,29 +144,39 @@ export function Workspace({
   async function upload(file: File) {
     const data = new FormData();
     data.append("file", file);
-    progress("Uploading…");
+    progress({
+      doc_name: file.name,
+      stage: "uploading",
+      message: "Uploading PDF",
+    });
     warn("");
     try {
-      const { job_id } = await (
+      const start = await (
         await request("upload", { method: "POST", body: data })
       ).json();
-      for (let i = 0; i < 600; i++) {
-        await wait(1500);
-        const job = await (await request("jobs/" + job_id)).json();
-        if (job.stage === "ready") {
+      let current = start;
+      for (let i = 0; i < 1200; i++) {
+        if (current.stage === "failed")
+          throw Error(current.message || "Indexing failed.");
+        if (current.stage === "ready") {
           await refresh();
-          select(job.doc_id);
-          open({ ...job, page_num: 1 });
+          select(current.doc_id);
+          open({ ...current, page_num: 1 });
+          size(100);
+          progress({
+            ...current,
+            duplicate: current.duplicate || start.joined,
+          });
           return;
         }
-        if (job.stage === "failed") throw Error("Indexing failed.");
-        progress(job.stage + " · " + job.total_pages + " pages");
+        progress(current);
+        await wait(i < 10 ? 450 : 800);
+        current = await (await request("jobs/" + start.job_id)).json();
       }
       throw Error("Indexing is taking longer than expected. Refresh later.");
     } catch (e) {
+      progress(null);
       warn(String(e));
-    } finally {
-      progress("");
     }
   }
   async function ask(q: string, index?: number) {
@@ -175,6 +187,10 @@ export function Workspace({
     function render() {
       if (!control.signal.aborted) update([...turns, { ...turn }]);
     }
+    const writer = reveal(control.signal, (part) => {
+      turn.text += part;
+      render();
+    });
     render();
     warn("");
     type("");
@@ -183,7 +199,11 @@ export function Workspace({
     try {
       if (index !== undefined) {
         const entry = reports[index],
-          p = { ...sample, page_num: index + 1, is_matched: true };
+          p = {
+            ...sample,
+            page_num: 4,
+            is_matched: true,
+          };
         open(p);
         size(100);
         await wait(1150);
@@ -197,7 +217,7 @@ export function Workspace({
           render();
         }
         turn.info =
-          "Guided example · Prewritten answer and illustrative scan. No model request.";
+          "Prewritten answer · Source · Tesla’s Q3 financial summary, page 4.";
       } else {
         for await (const ev of stream(q, scope, control.signal)) {
           if (ev.type === "sources") {
@@ -212,8 +232,13 @@ export function Workspace({
             }
             set("Reading the report…");
           }
-          if (ev.type === "delta") turn.text += ev.text;
+          if (ev.type === "delta") {
+            set(ev.cached ? "Replaying cached answer…" : "Writing answer…");
+            writer.push(ev.text);
+          }
           if (ev.type === "done") {
+            await writer.finish();
+            if (control.signal.aborted) return;
             turn.info = ev.cached
               ? "Cached answer"
               : ev.search_ms + " ms search · " + ev.total_ms + " ms total";
@@ -224,10 +249,19 @@ export function Workspace({
       }
       render();
     } catch (e) {
+      await writer.finish();
       if (!control.signal.aborted) warn(String(e));
     } finally {
       if (!control.signal.aborted) set("");
     }
+  }
+  function navigate(to: number) {
+    if (!page) return;
+    const source = [...turns]
+      .reverse()
+      .flatMap((t) => t.pages)
+      .find((p) => p.doc_id === page.doc_id && p.page_num === to);
+    view(source ?? { ...page, page_num: to });
   }
   const num = page?.page_num || 1;
   return (
@@ -278,7 +312,7 @@ export function Workspace({
               Upload
               <input
                 type="file"
-                disabled={!!job}
+                disabled={!!job && job.stage !== "ready"}
                 accept=".pdf"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
@@ -289,16 +323,17 @@ export function Workspace({
             </label>
           </div>
         )}
+        {job && <Ingestion job={job} close={() => progress(null)} />}
         <div className="messages">
           {!turns.length && (
             <>
               <div className="eyebrow">
-                {demo ? "Marlow · Fictional report" : "Visual search"}
+                {demo ? "Tesla · Q3 2026 update" : "Visual search"}
               </div>
               <h2>{demo ? "Explore the numbers." : "Ask your reports."}</h2>
               <p>
                 {demo
-                  ? "Choose a question to see a sample answer and inspect the supporting page."
+                  ? "Choose a question and check the answer against Tesla’s financial summary."
                   : "Upload a PDF or select a report, then ask about a chart, table or footnote."}
               </p>
             </>
@@ -351,7 +386,7 @@ export function Workspace({
               {demo && t.text && (
                 <button className="cite" onClick={() => view(t.pages[0])}>
                   <FileText />
-                  Marlow Q4 · p. {t.pages[0].page_num}
+                  Tesla Q3 · p. {t.pages[0].page_num}
                   <ArrowUpRight />
                 </button>
               )}
@@ -371,13 +406,12 @@ export function Workspace({
             </article>
           ))}
           {status && <p role="status">{status}</p>}
-          {job && <p>{job}</p>}
           {error && <p role="alert">{error}</p>}
           <div ref={bottom} />
         </div>
         {demo ? (
           <div className="choices">
-            <small>Sample questions · Prewritten answers</small>
+            <small>Tesla · Prewritten answers</small>
             {reports.map((r, i) => (
               <button
                 key={i}
@@ -456,45 +490,51 @@ export function Workspace({
               key={page.doc_id + ":" + num + ":" + focus}
               className={"document " + (focus ? "focused" : "")}
               style={{
-                width: demo
-                  ? "min(" + zoom + "%," + zoom * 0.53 + "vh)"
-                  : zoom + "%",
+                width: zoom + "%",
               }}
             >
-              {demo ? (
-                <Report
-                  page={num}
-                  scan={!!status}
-                  mark={
-                    !status && turns.some((t) => t.pages[0]?.page_num === num)
-                  }
-                />
-              ) : (
-                <PageImage page={page} />
-              )}
+              <div className="evidence">
+                {demo ? (
+                  <>
+                    <img
+                      alt="Tesla Q3 2026 financial summary, page 4"
+                      src={tesla}
+                    />
+                    {status === "Searching pages…" && <div className="scan" />}
+                  </>
+                ) : (
+                  <PageImage page={page} />
+                )}
+              </div>
             </div>
           ) : (
             "Select a report to view evidence"
           )}
         </div>
-        {page && (
+        {demo ? (
           <div className="pages">
-            <button
-              aria-label="Previous page"
-              disabled={num <= 1}
-              onClick={() => view({ ...page, page_num: num - 1 })}
-            >
-              <ChevronLeft />
-            </button>
-            Page {num} of {page.total_pages}
-            <button
-              aria-label="Next page"
-              disabled={num >= page.total_pages}
-              onClick={() => view({ ...page, page_num: num + 1 })}
-            >
-              <ChevronRight />
-            </button>
+            Financial summary · Page 4 of 33 · Excerpt
           </div>
+        ) : (
+          page && (
+            <div className="pages">
+              <button
+                aria-label="Previous page"
+                disabled={num <= 1}
+                onClick={() => navigate(num - 1)}
+              >
+                <ChevronLeft />
+              </button>
+              Page {num} of {page.total_pages}
+              <button
+                aria-label="Next page"
+                disabled={num >= page.total_pages}
+                onClick={() => navigate(num + 1)}
+              >
+                <ChevronRight />
+              </button>
+            </div>
+          )
         )}
       </section>
     </main>
