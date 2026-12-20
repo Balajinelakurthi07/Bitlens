@@ -1,3 +1,4 @@
+import secrets
 import os
 from pathlib import Path
 from typing import Optional
@@ -21,7 +22,9 @@ class Settings(BaseSettings):
 
     # Database (Neon Postgres, optional - falls back to in-memory store)
     DATABASE_URL: Optional[str] = None
-    SECRET_KEY: str = "bitlens-orbital-telemetry-secret-key"
+    SECRET_KEY: str = secrets.token_urlsafe(48)
+    SIGNUP_INVITE: Optional[str] = None
+    SIGNUP_DEPARTMENT: str = "finance"
 
     # Qdrant Vector Store
     QDRANT_URL: Optional[str] = None
@@ -80,3 +83,6 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+if len(settings.SECRET_KEY) < 32 or settings.SECRET_KEY == "bitlens-orbital-telemetry-secret-key":
+    raise ValueError("Use a new random SECRET_KEY of at least 32 characters.")

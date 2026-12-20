@@ -9,3 +9,6 @@ __pycache__/
 .pytest_cache/
 data/
 storage/
+
+web/node_modules/
+static/dist/

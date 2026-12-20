@@ -56,12 +56,15 @@ class PDFProcessor:
         pages_data: List[Dict[str, Any]] = []
 
         try:
+            if total_pages > 250:
+                raise ValueError("Split PDFs over 250 pages before indexing.")
             for page_idx in range(total_pages):
                 page_num = page_idx + 1
                 page = pdf[page_idx]
 
                 # Render page to bitmap at designated scale (~150 DPI at scale=2.0)
-                bitmap = page.render(scale=self.scale)
+                scale = min(self.scale, self.max_edge * 2 / max(page.get_size()))
+                bitmap = page.render(scale=scale)
                 pil_img = bitmap.to_pil().convert("RGB")
 
                 # Scale down if longest edge exceeds max_edge (preserves aspect ratio)

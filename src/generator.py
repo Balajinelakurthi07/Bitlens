@@ -55,25 +55,7 @@ class MultimodalGenerator:
         if not self.client:
             raise RuntimeError("Gemini API key is not configured. Please set GEMINI_API_KEY in .env.")
 
-        # Prepare multimodal contents: system prompt, page images with page labels, and question
-        contents: List[Any] = []
-
-        # Add page screenshots with clear page labels
-        for p in retrieved_pages:
-            page_num = p["page_num"]
-            doc_name = p.get("doc_name", "Document")
-            contents.append(f"--- Document: {doc_name} | Page {page_num} ---")
-
-            pil_img: Image.Image = p["image"]
-            buf = io.BytesIO()
-            pil_img.save(buf, format="JPEG", quality=85)
-            contents.append(types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg"))
-
-        # Add user question
-        contents.append(
-            f"Based strictly on the pages provided above, answer the following question with inline citations [Page X]:\nQuestion: {query}"
-        )
-
+        contents = self._contents(query, retrieved_pages)
         # Call Gemini (with fallback to VLM_MODEL_NAME if model_name returns 404)
         models_to_try = [self.model_name]
         if settings.VLM_MODEL_NAME not in models_to_try:
@@ -117,6 +99,64 @@ class MultimodalGenerator:
                 last_error = e
 
         raise RuntimeError(f"All Gemini generation attempts failed: {last_error}")
+
+
+
+    @staticmethod
+    def _contents(query, retrieved_pages, citation="[Page X]"):
+        # Prepare multimodal contents: system prompt, page images with page labels, and question
+        contents: List[Any] = []
+
+        # Add page screenshots with clear page labels
+        for index, p in enumerate(retrieved_pages, 1):
+            page_num = p["page_num"]
+            doc_name = p.get("doc_name", "Document")
+            contents.append(f"--- Source S{index} | Document: {doc_name} | Page {page_num} ---")
+
+            pil_img: Image.Image = p["image"]
+            buf = io.BytesIO()
+            pil_img.save(buf, format="JPEG", quality=85)
+            contents.append(types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg"))
+
+        # Add user question
+        contents.append(
+            f"Based strictly on the pages provided above, answer the following question with inline citations {citation}:\nQuestion: {query}"
+        )
+
+        return contents
+
+    def stream_answer(self, query, retrieved_pages):
+        """Use source IDs so equal page numbers in different reports stay distinct."""
+        if not self.client:
+            raise RuntimeError("Gemini is not configured")
+        contents = self._contents(query, retrieved_pages, "[S1], [S2] etc. using the supplied source IDs")
+        config = types.GenerateContentConfig(
+            system_instruction=SYSTEM_PROMPT.replace("[Page X]", "[S1]").replace("[Page 8]", "[S2]"),
+            max_output_tokens=4096,
+            media_resolution="MEDIA_RESOLUTION_HIGH",
+        )
+        models = dict.fromkeys([self.model_name, settings.VLM_MODEL_NAME, "gemini-2.5-flash-lite"])
+        for model in models:
+            emitted = False
+            complete = False
+            try:
+                for chunk in self.client.models.generate_content_stream(
+                    model=model, contents=contents, config=config
+                ):
+                    if chunk.candidates and chunk.candidates[0].finish_reason:
+                        complete = chunk.candidates[0].finish_reason == types.FinishReason.STOP
+                    if chunk.text:
+                        emitted = True
+                        yield chunk.text
+                if complete and emitted:
+                    return
+                if emitted:
+                    raise RuntimeError("Incomplete generation")
+            except Exception:
+                if emitted:
+                    raise
+                logger.warning("Stream unavailable for %s", model)
+        raise RuntimeError("No streaming model available")
 
 
 generator = MultimodalGenerator()

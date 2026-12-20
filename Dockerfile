@@ -1,3 +1,10 @@
+FROM node:24-slim AS frontend
+WORKDIR /app/web
+COPY web/package*.json ./
+RUN npm ci
+COPY web/ ./
+RUN npm run build
+
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -15,9 +22,7 @@ RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements-prod.txt
 
 COPY src/ ./src/
-COPY static/ ./static/
-COPY docs/ ./docs/
-COPY benchmarks/ ./benchmarks/
+COPY --from=frontend /app/static/dist/ ./static/dist/
 
 RUN mkdir -p /app/data /app/storage/pages
 

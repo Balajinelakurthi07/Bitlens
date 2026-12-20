@@ -11,7 +11,7 @@ BitLens decouples **offline visual page indexing** from **low-latency online ret
 ```mermaid
 flowchart LR
     subgraph Entry["1. User & RBAC Entry"]
-        UI["Editorial Web UI<br/>(static/index.html)"] -->|"X-Role: finance | legal | executive"| Auth["RBAC Middleware<br/>(src/main.py)"]
+        UI["React UI<br/>(web/src/main.tsx)"] -->|"Bearer token"| Auth["Session authorization<br/>(src/main.py)"]
         UI -->|"POST /api/upload (202 Accepted)"| Auth
     end
 
@@ -27,8 +27,8 @@ flowchart LR
     end
 
     subgraph Online["4. RBAC + Cache + Retriever + Gemini VLM"]
-        Auth -->|"GET / POST /api/query"| Cache{"QueryCache<br/>(LRU + 1h TTL)"}
-        Cache -->|"HIT (<10ms)"| Output
+        Auth -->|"POST /api/query/stream"| Cache{"QueryCache<br/>(LRU + 1h TTL)"}
+        Cache -->|"HIT"| Output
         Cache -->|"MISS"| Modal2["Modal GPU<br/>Query Tokens"]
         Modal2 --> Search["Qdrant MAX_SIM Search<br/>(ACL Filter + 8x Rescore)"]
         Qdrant -.-> Search
@@ -40,7 +40,7 @@ flowchart LR
     end
 
     subgraph Output["5. Split-Screen UI Output"]
-        VLM --> Synth["Left Pane: Grounded Answer<br/>+ Clickable [Page X] Pills"]
+        VLM --> Synth["Left Pane: Grounded Answer<br/>+ Document and page citations"]
         Fetch --> Insp["Right Pane: Visual Inspector<br/>+ /api/pages/{doc_id}/{page}"]
     end
 ```
@@ -52,7 +52,7 @@ flowchart LR
 ```mermaid
 sequenceDiagram
     actor User
-    participant UI as Editorial Web UI (static/index.html)
+    participant UI as React UI (web/src/main.tsx)
     participant API as FastAPI + RBAC (src/main.py)
     participant Cache as QueryCache (src/cache.py)
     participant Enc as UnifiedColQwenEncoder (src/encoder.py)
@@ -61,12 +61,12 @@ sequenceDiagram
     participant R2 as Cloudflare R2 (src/storage.py)
     participant Gemini as Gemini 3.5 Flash Lite (src/generator.py)
 
-    User->>UI: Select Role (Finance/Legal/Executive) & Ask Query
-    UI->>API: POST /api/query (X-Role, query, doc_id)
+    User->>UI: Sign in & Ask Query
+    UI->>API: POST /api/query/stream (Bearer token, query, doc_id)
     API->>Cache: get(role, dept_id, doc_id, normalized_query)
-    alt Cache Hit (<10ms)
+    alt Cache Hit
         Cache-->>API: Cached JSON response
-        API-->>UI: 200 OK (cache_hit: true)
+        API-->>UI: Sources, cached text, done
     else Cache Miss
         API->>Enc: encode_query(query)
         Enc->>Modal: encode_queries.remote([query])
@@ -76,10 +76,11 @@ sequenceDiagram
         Note over API: Expand neighbors [N, N+1, N-1] & sort in reading order
         API->>R2: Fetch page JPEGs
         R2-->>API: Page images (RGB)
-        API->>Gemini: generate_content(interleaved [Page X] + JPEGs, MEDIA_RESOLUTION_HIGH)
-        Gemini-->>API: Grounded answer + [Page X] tags
+        API->>Gemini:  generate_content_stream(interleaved [Page X] + JPEGs, MEDIA_RESOLUTION_HIGH)
+        Gemini-->>API: Answer chunks with source IDs
+        API-->>UI: Stream answer chunks
         API->>Cache: set(..., response)
-        API-->>UI: 200 OK (cache_hit: false, telemetry)
+        API-->>UI: Done and telemetry
     end
 ```
 
@@ -89,7 +90,7 @@ sequenceDiagram
 
 | Module | Responsibility | Key Implementation Details |
 | --- | --- | --- |
-| `src/main.py` | FastAPI app & RBAC | Enforces `X-Role` (`finance`, `legal`, `executive`), serves `static/index.html`, handles non-blocking `202 Accepted` PDF uploads with `BackgroundTasks`, exposes `GET /api/jobs/{job_id}`, `GET /api/documents`, `POST /api/query`, and `GET /api/pages/{doc_id}/{page_num}`. |
+| `src/main.py` | FastAPI app & RBAC | Enforces signed department permissions (`finance`, `legal`, `executive`), serves the Vite build, handles non-blocking `202 Accepted` PDF uploads with `BackgroundTasks`, exposes `GET /api/jobs/{job_id}`, `GET /api/documents`, `POST /api/query`, `POST /api/query/stream`, and `GET /api/pages/{doc_id}/{page_num}`. |
 | `src/cache.py` | Thread-safe query cache | `QueryCache` (LRU + 1-hour TTL) keyed by `(role, department_id, doc_id, normalized_query)` with `threading.RLock`, `stats()`, and automatic invalidation on new document indexing. |
 | `src/modal_encoder.py` | Serverless GPU inference | Runs `vidore/colqwen2.5-v0.2` on `["L4", "A10G", "L40S", "T4"]` with `enable_memory_snapshot=True`, persistent Hugging Face volume cache, `bfloat16`/`float16` precision, and `attention_mask` padding stripping. |
 | `src/encoder.py` | Encoder client & fallback | Serializes `PIL.Image` pages into JPEG bytes in `24`-page RPC chunks (`batch_size=8`) and automatically falls back to local Apple Silicon `MPS` or `CPU` if Modal is unreachable. |
@@ -97,7 +98,7 @@ sequenceDiagram
 | `src/retriever.py` | Retrieval & table expansion | Keys candidates by `(doc_id, page_num)` to prevent cross-document collisions, prioritizes `(p_num + 1, p_num - 1)` for forward-spilling tables, and sorts pages in ascending order. |
 | `src/generator.py` | Grounded VLM synthesis | Interleaves explicit `--- Document \| Page X ---` headers and RGB images, sends `MEDIA_RESOLUTION_HIGH` + `thinking_budget=1024` to Gemini 3.5 Flash Lite, and extracts `[Page X]` citations. |
 | `src/judge.py` | VLM-as-a-Judge auditor | Performs deterministic `[Page X]` bounds checks + zero-temp JSON rubric scoring (`visual_faithfulness`, `citation_precision`, `answer_correctness`, `PASS`/`FAIL`) against retrieved page screenshots. |
-| `static/index.html` | Editorial split-screen UI | Swiss-precision editorial interface (`Instrument Serif`, `Inter`, `JetBrains Mono`) with RBAC role switcher, live 3-step upload progress bar, clickable `[Page X]` citation pills, and interactive page evidence inspector. |
+| `web/src/main.tsx` | React + TypeScript | Guided browser-only report, authenticated uploads, streamed Markdown and document-aware citations. |
 
 ---
 

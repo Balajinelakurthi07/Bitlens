@@ -5,17 +5,18 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import secrets
 import threading
 import time
 import uuid
+from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -32,7 +33,7 @@ from src.vector_store import vector_store
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("bitlens.api")
 
-STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static" / "dist"
 
 ROLE_PERMISSIONS: Dict[str, List[str]] = {
     "finance": ["finance"],
@@ -52,16 +53,8 @@ app = FastAPI(
     version="2.1.0",
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-if STATIC_DIR.exists():
-    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+if (STATIC_DIR / "assets").exists():
+    app.mount("/assets", StaticFiles(directory=str(STATIC_DIR / "assets")), name="assets")
 
 
 # ---------------------------------------------------------------------------
@@ -115,7 +108,7 @@ def _decode_token(token: str) -> Optional[Dict[str, Any]]:
         payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
         if int(payload.get("exp", 0)) < int(time.time()):
             return None
-        if payload.get("department_id") not in ROLE_PERMISSIONS:
+        if payload.get("department_id") not in ROLE_PERMISSIONS or payload["sub"].startswith("demo-"):
             return None
         return payload
     except Exception:
@@ -151,25 +144,6 @@ class UserStore:
         self._lock = threading.RLock()
         self._users_by_email: Dict[str, Dict[str, Any]] = {}
         self._pg_ready = False
-        self._seed_demo_users()
-
-    def _seed_demo_users(self) -> None:
-        demos = [
-            ("demo-finance", "Balaji Nelakurthi", "balaji.nelakurthi@enterprise.ai", "BitLensDemo2026!", "Senior Financial Analyst", "finance"),
-            ("demo-legal", "Elena Vance", "elena.vance@enterprise.ai", "BitLensDemo2026!", "Legal Compliance Counsel", "legal"),
-            ("demo-executive", "Marcus Thorne", "marcus.thorne@enterprise.ai", "BitLensDemo2026!", "Chief Financial Officer", "executive"),
-        ]
-        now_iso = datetime.now(timezone.utc).isoformat()
-        for uid, name, email, pw, title, dept in demos:
-            self._users_by_email[email] = {
-                "id": uid,
-                "full_name": name,
-                "email": email,
-                "password_hash": _hash_password(pw),
-                "role_title": title,
-                "department_id": dept,
-                "created_at": now_iso,
-            }
 
     async def _get_pg_conn(self):
         if not settings.DATABASE_URL:
@@ -271,15 +245,6 @@ class UserStore:
             self._users_by_email[norm_email] = user
         return dict(user)
 
-    def get_demo_user(self, demo_role: str) -> Dict[str, Any]:
-        email_map = {
-            "finance": "balaji.nelakurthi@enterprise.ai",
-            "legal": "elena.vance@enterprise.ai",
-            "executive": "marcus.thorne@enterprise.ai",
-        }
-        with self._lock:
-            return dict(self._users_by_email[email_map[demo_role]])
-
 
 user_store = UserStore()
 
@@ -339,28 +304,13 @@ def _run_live_judge_audit(
         _set_audit(audit_id, status="done", **verdict)
     except Exception as exc:
         logger.debug(f"Live judge audit {audit_id} skipped/failed: {exc}")
-        _set_audit(audit_id, status="skipped", error=str(exc))
+        _set_audit(audit_id, status="skipped", error="Processing failed")
 
 
 # ---------------------------------------------------------------------------
 # RBAC Role & Token Resolution
 # ---------------------------------------------------------------------------
-def _resolve_role_and_acls(role_raw: Optional[str]) -> tuple[str, List[str]]:
-    role = (role_raw or "finance").strip().lower()
-    if role not in ROLE_PERMISSIONS:
-        raise HTTPException(
-            status_code=403,
-            detail=f"Invalid RBAC role '{role}'. Allowed roles: finance, legal, executive.",
-        )
-    return role, ROLE_PERMISSIONS[role]
-
-
-def _resolve_auth_context(request: Request, explicit_role: Optional[str] = None) -> tuple[str, List[str], Dict[str, Any]]:
-    """
-    Resolves operator identity and strict RBAC department ACLs from:
-    1) Authorization: Bearer <token>
-    2) explicit_role / X-Role header / role query param
-    """
+def _resolve_auth_context(request: Request) -> tuple[str, List[str], Dict[str, Any]]:
     auth_header = request.headers.get("Authorization", "")
     if auth_header.lower().startswith("bearer "):
         token = auth_header.split(" ", 1)[1].strip()
@@ -379,52 +329,19 @@ def _resolve_auth_context(request: Request, explicit_role: Optional[str] = None)
         }
         return dept, ROLE_PERMISSIONS[dept], user_profile
 
-    role_raw = explicit_role or request.headers.get("X-Role") or request.query_params.get("role") or getattr(request.state, "role", "finance")
-    resolved_role, allowed_depts = _resolve_role_and_acls(role_raw)
-    demo_user = _public_user_profile(user_store.get_demo_user(resolved_role))
-    return resolved_role, allowed_depts, demo_user
+    raise HTTPException(status_code=401, detail="Please sign in to access this workspace.")
 
 
-@app.middleware("http")
-async def rbac_role_middleware(request: Request, call_next):
-    """Extracts Bearer token or X-Role/role param and attaches RBAC ACLs to request.state."""
-    auth_header = request.headers.get("Authorization", "")
-    if auth_header.lower().startswith("bearer "):
-        payload = _decode_token(auth_header.split(" ", 1)[1].strip())
-        if payload:
-            request.state.role = payload["department_id"]
-            request.state.allowed_department_ids = ROLE_PERMISSIONS[payload["department_id"]]
-            return await call_next(request)
-
-    role_raw = request.headers.get("X-Role") or request.query_params.get("role")
-    if role_raw:
-        role_norm = role_raw.strip().lower()
-        if role_norm not in ROLE_PERMISSIONS and request.url.path.startswith("/api/"):
-            return JSONResponse(
-                status_code=403,
-                content={"detail": f"Invalid RBAC role '{role_norm}'. Allowed roles: finance, legal, executive."},
-            )
-        request.state.role = role_norm if role_norm in ROLE_PERMISSIONS else "finance"
-    else:
-        request.state.role = "finance"
-    request.state.allowed_department_ids = ROLE_PERMISSIONS[request.state.role]
-    return await call_next(request)
-
-
-# ---------------------------------------------------------------------------
-# Request / Response Schemas
-# ---------------------------------------------------------------------------
 class SignUpRequest(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=120)
     email: str = Field(..., min_length=5, max_length=180)
     password: str = Field(..., min_length=6, max_length=128)
-    department_id: str = Field(default="finance")
+    invite: str = Field(default="", max_length=256)
 
 
 class LoginRequest(BaseModel):
-    email: Optional[str] = None
-    password: Optional[str] = None
-    demo_role: Optional[str] = None
+    email: Optional[str] = Field(default=None, max_length=180)
+    password: Optional[str] = Field(default=None, max_length=128)
 
 
 class QueryRequest(BaseModel):
@@ -433,7 +350,7 @@ class QueryRequest(BaseModel):
     doc_id: Optional[str] = Field(default=None, description="Optional document ID scope")
     department_id: Optional[str] = Field(default=None, description="Optional explicit department filter")
     top_k: int = Field(default=10, ge=1, le=16)
-    role: Optional[str] = Field(default=None, description="Optional RBAC role override")
+
     audit: bool = Field(default=True, description="Run asynchronous VLM-as-a-Judge audit")
 
 
@@ -513,9 +430,9 @@ def _run_ingestion_job(
         _set_job(
             job_id,
             stage="failed",
-            error=str(exc),
+            error="Processing failed",
             elapsed_s=round(time.perf_counter() - t0, 2),
-            message=f"Ingestion failed: {exc}",
+            message="Could not index this PDF.",
         )
 
 
@@ -526,31 +443,49 @@ def _run_ingestion_job(
 async def serve_index():
     index_path = STATIC_DIR / "index.html"
     if not index_path.exists():
-        raise HTTPException(status_code=404, detail="UI index.html not found.")
+        raise HTTPException(status_code=404, detail="Build the frontend with npm --prefix web run build.")
     return FileResponse(str(index_path))
 
 
 @app.get("/api/health")
 async def health_check():
-    return {
-        "status": "ok",
-        "qdrant_remote": vector_store.is_remote,
-        "collection": vector_store.collection_name,
-        "cache": query_cache.stats(),
-    }
+    return {"status": "ok"}
 
 
 @app.get("/api/cache/stats")
-async def cache_stats():
+async def cache_stats(request: Request):
+    _resolve_auth_context(request)
     return query_cache.stats()
 
 
 # ---------------------------------------------------------------------------
 # Routes: Authentication
 # ---------------------------------------------------------------------------
+# Bound unauthenticated login attempts on single-worker installations.
+_auth_attempts: OrderedDict[str, tuple[float, int]] = OrderedDict()
+
+
+def _limit_auth(request: Request):
+    address = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    start, count = _auth_attempts.pop(address, (now, 0))
+    if now - start >= 60:
+        start, count = now, 0
+    _auth_attempts[address] = (start, count + 1)
+    if len(_auth_attempts) > 4096:
+        _auth_attempts.popitem(last=False)
+    if count >= 20:
+        raise HTTPException(429, "Too many attempts. Please wait a minute.")
+
+
 @app.post("/api/auth/signup", status_code=201)
-async def auth_signup(body: SignUpRequest):
-    dept = (body.department_id or "finance").strip().lower()
+async def auth_signup(request: Request, body: SignUpRequest):
+    _limit_auth(request)
+    if not settings.SIGNUP_INVITE or not secrets.compare_digest(
+        body.invite.encode(), settings.SIGNUP_INVITE.encode()
+    ):
+        raise HTTPException(status_code=403, detail="A valid workspace invitation is required.")
+    dept = settings.SIGNUP_DEPARTMENT.strip().lower()
     if dept not in VALID_DEPARTMENTS:
         raise HTTPException(
             status_code=400,
@@ -570,20 +505,13 @@ async def auth_signup(body: SignUpRequest):
 
 
 @app.post("/api/auth/login")
-async def auth_login(body: LoginRequest):
-    if body.demo_role:
-        demo_role = body.demo_role.strip().lower()
-        if demo_role not in ROLE_PERMISSIONS:
-            raise HTTPException(status_code=400, detail="Invalid demo_role. Choose finance, legal, or executive.")
-        user = user_store.get_demo_user(demo_role)
-        token = _create_token(user)
-        return {"token": token, "user": _public_user_profile(user)}
-
+async def auth_login(request: Request, body: LoginRequest):
+    _limit_auth(request)
     if not body.email or not body.password:
         raise HTTPException(status_code=400, detail="Email and password are required.")
 
     user = await user_store.get_by_email(body.email)
-    if user is None or not _verify_password(body.password, user["password_hash"]):
+    if user is None or user["id"].startswith("demo-") or not _verify_password(body.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid email or password.")
 
     token = _create_token(user)
@@ -607,26 +535,8 @@ async def auth_me(request: Request):
 @app.get("/api/documents")
 def list_documents(
     request: Request,
-    role: Optional[str] = Query(default=None),
 ):
-    resolved_role, allowed_depts, _ = _resolve_auth_context(request, explicit_role=role)
-
-    restricted_depts = [d for d in VALID_DEPARTMENTS if d not in allowed_depts]
-    restricted_docs: List[Dict[str, Any]] = []
-    if restricted_depts:
-        raw_restricted = vector_store.list_documents(allowed_department_ids=restricted_depts)
-        restricted_docs = [
-            {
-                "doc_id": d["doc_id"],
-                "doc_name": d["doc_name"],
-                "department_id": d["department_id"],
-                "total_pages": d.get("total_pages", 0),
-                "locked": True,
-                "required_department": (d.get("department_id") or "executive").upper(),
-            }
-            for d in raw_restricted
-            if d.get("doc_id")
-        ]
+    resolved_role, allowed_depts, _ = _resolve_auth_context(request)
 
     authorized_docs = vector_store.list_documents(allowed_department_ids=allowed_depts)
     return {
@@ -635,7 +545,7 @@ def list_documents(
         "allowed_department_ids": allowed_depts,
         "documents": authorized_docs,
         "authorized_documents": authorized_docs,
-        "restricted_documents": restricted_docs,
+        "restricted_documents": [],
     }
 
 
@@ -645,9 +555,8 @@ async def upload_pdf(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     department_id: Optional[str] = Form(None),
-    role: Optional[str] = Form(None),
 ):
-    resolved_role, allowed_depts, _ = _resolve_auth_context(request, explicit_role=role)
+    resolved_role, allowed_depts, _ = _resolve_auth_context(request)
 
     dept = (department_id or resolved_role).strip().lower()
     if dept not in VALID_DEPARTMENTS:
@@ -665,7 +574,9 @@ async def upload_pdf(
     if not filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported.")
 
-    pdf_bytes = await file.read()
+    pdf_bytes = await file.read(32 * 1024 * 1024 + 1)
+    if len(pdf_bytes) > 32 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="PDF size limit is 32 MiB.")
     if not pdf_bytes:
         raise HTTPException(status_code=400, detail="Uploaded PDF file is empty.")
 
@@ -698,17 +609,19 @@ async def upload_pdf(
 
 
 @app.get("/api/jobs/{job_id}")
-async def get_job_status(job_id: str):
+async def get_job_status(request: Request, job_id: str):
+    _, allowed, _ = _resolve_auth_context(request)
     job = _get_job(job_id)
-    if job is None:
+    if job is None or job.get("department_id") not in allowed:
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
     return job
 
 
 @app.get("/api/audits/{audit_id}")
-def get_audit_status(audit_id: str):
+def get_audit_status(request: Request, audit_id: str):
+    role, _, _ = _resolve_auth_context(request)
     audit = _get_audit(audit_id)
-    if audit is None:
+    if audit is None or audit.get("role") != role:
         raise HTTPException(status_code=404, detail=f"Audit '{audit_id}' not found.")
     return audit
 
@@ -718,10 +631,12 @@ def query_documents(request: Request, body: QueryRequest, background_tasks: Back
     t_total0 = time.perf_counter()
 
     query_text = (body.query or body.question or "").strip()
+    if len(query_text) > 4000:
+        raise HTTPException(400, "Question too long.")
     if not query_text:
         raise HTTPException(status_code=400, detail="Query text cannot be empty.")
 
-    resolved_role, allowed_depts, _ = _resolve_auth_context(request, explicit_role=body.role)
+    resolved_role, allowed_depts, _ = _resolve_auth_context(request)
 
     requested_dept = body.department_id.strip().lower() if body.department_id else None
     if requested_dept and requested_dept not in allowed_depts:
@@ -796,7 +711,7 @@ def query_documents(request: Request, body: QueryRequest, background_tasks: Back
     audit_id = None
     if body.audit and retrieved_pages:
         audit_id = str(uuid.uuid4())
-        _set_audit(audit_id, status="pending")
+        _set_audit(audit_id, status="pending", role=resolved_role)
         background_tasks.add_task(
             _run_live_judge_audit,
             audit_id,
@@ -835,7 +750,11 @@ def query_documents(request: Request, body: QueryRequest, background_tasks: Back
 
 
 @app.get("/api/pages/{doc_id}/{page_num}")
-def get_page_image(doc_id: str, page_num: int):
+def get_page_image(request: Request, doc_id: str, page_num: int):
+    _, allowed, _ = _resolve_auth_context(request)
+    docs = vector_store.list_documents(allowed_department_ids=allowed)
+    if not any(d["doc_id"] == doc_id and page_num <= d["total_pages"] for d in docs):
+        raise HTTPException(status_code=404, detail="Page unavailable.")
     if page_num < 1:
         raise HTTPException(status_code=400, detail="page_num must be >= 1.")
     try:
@@ -845,5 +764,66 @@ def get_page_image(doc_id: str, page_num: int):
     return Response(
         content=img_bytes,
         media_type="image/jpeg",
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": "private, no-store"},
     )
+
+
+@app.post("/api/query/stream")
+def stream_documents(request: Request, body: QueryRequest, background_tasks: BackgroundTasks):
+    """Newline-delimited JSON with early evidence and incremental Gemini output."""
+    role, allowed, _ = _resolve_auth_context(request)
+    query = (body.query or body.question or "").strip()
+    if not 1 <= len(query) <= 4000:
+        raise HTTPException(400, "Enter a question of up to 4000 characters.")
+    dept = (body.department_id or "").strip().lower() or None
+    if dept and dept not in allowed:
+        raise HTTPException(403, "Department unavailable.")
+    key = dict(role=f"stream:{role}:{body.top_k}:{body.audit}", department_id=dept,
+               doc_id=body.doc_id, query=query)
+
+    def event(kind, **data):
+        return json.dumps({"type": kind, **data}) + "\n"
+
+    def events():
+        started = time.perf_counter()
+        def elapsed():
+            return round(1000 * (time.perf_counter() - started))
+
+        try:
+            yield event("status", message="Searching pages")
+            cached = query_cache.get(**key)
+            if cached:
+                yield event("sources", pages=cached["pages"])
+                yield event("delta", text=cached["text"])
+                yield event("done", cached=True, audit_id=cached["audit_id"], total_ms=elapsed())
+                return
+            pages = retriever.retrieve(query=query, top_k=body.top_k, doc_id=body.doc_id,
+                                       department_id=dept, allowed_department_ids=allowed)
+            search_ms = elapsed()
+            sources = [{k: p.get(k) for k in ("doc_id", "doc_name", "page_num", "total_pages",
+                                               "score", "is_matched")} for p in pages]
+            yield event("sources", pages=sources)
+            text = ""
+            audit_id = None
+            if not pages:
+                yield event("delta", text="No matching pages found. Try another question or report.")
+            else:
+                for chunk in generator.stream_answer(query, pages):
+                    text += chunk
+                    yield event("delta", text=chunk)
+                if body.audit:
+                    audit_id = str(uuid.uuid4())
+                    _set_audit(audit_id, status="pending", role=role)
+                    # The existing evaluator expects page labels. Assign unique virtual
+                    # page numbers to the retrieved images, in source order.
+                    numbered = [dict(p, page_num=i) for i, p in enumerate(pages, 1)]
+                    labeled = re.sub(r"\[S(\d+)\]", r"[Page \1]", text)
+                    background_tasks.add_task(_run_live_judge_audit, audit_id, query, labeled, numbered)
+                query_cache.set(**key, value=dict(pages=sources, text=text, audit_id=audit_id))
+            yield event("done", search_ms=search_ms, total_ms=elapsed(), audit_id=audit_id)
+        except Exception:
+            logger.exception("Document stream failed")
+            yield event("error", message="Could not complete the answer. Please retry.")
+
+    return StreamingResponse(events(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
