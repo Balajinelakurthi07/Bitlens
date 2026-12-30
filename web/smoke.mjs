@@ -106,7 +106,19 @@ try {
         },
         { type: "delta", text: "Revenue **rose** [S" },
         { type: "delta", text: "2]" },
-        { type: "done", search_ms: 80, total_ms: 240 },
+        {
+          type: "done",
+          pipeline: {
+            release: "v1",
+            model: "test-model",
+            encoder: "test",
+            top_k: 5,
+            prompt_hash: "abc",
+            pipeline_id: "def",
+          },
+          search_ms: 80,
+          total_ms: 240,
+        },
       ];
       return route.fulfill({
         contentType: "application/x-ndjson",
@@ -151,6 +163,8 @@ try {
     await p.locator(".compare input").fill("2025-02-01");
     await p.getByPlaceholder("Ask about your reports…").fill("Revenue?");
     await p.getByLabel("Send", { exact: true }).click();
+    await p.getByText("Behind this answer").last().click();
+    await p.getByText("Release v1 · test-model", { exact: false }).waitFor();
     await p.getByText("Quarter.pdf · p. 8 · 2026-01-01 ↗").click();
     await p.getByAltText("Quarter.pdf page 8").waitFor();
     await p.getByText("Sign out").click();

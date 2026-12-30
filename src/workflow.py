@@ -2,6 +2,7 @@
 from typing import TypedDict
 from fastapi import HTTPException
 from src import runtime
+from src.config import RELEASE
 from src.telemetry import span
 from src.versions import day, snapshot
 
@@ -83,7 +84,5 @@ def prompt(query, body):
     if not body.compare_to:
         return query
     from langchain_core.prompts import PromptTemplate
-    template = PromptTemplate.from_template(
-        "Compare evidence as of {primary} with {comparison}. Cite both dates separately. "
-        "State when evidence is insufficient. Question: {question}")
+    template = PromptTemplate.from_template(RELEASE.prompts.comparison)
     return template.format(primary=day(body.as_of), comparison=day(body.compare_to), question=query)

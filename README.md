@@ -214,6 +214,26 @@ npm --prefix web test
 
 Tests mock model calls. Verify the configured GPU, index, storage and Gemini model together before advertising live inference.
 
+## Model and prompt releases
+
+[Release v1](src/releases/v1.json) records the encoder, generator, final fallback, retrieval default, generation settings and prompt templates. Open **Behind this answer** to inspect the model, release, retrieval depth and short fingerprints. JSON responses and the final stream event include the full `pipeline` object. The provider version is recorded when supplied. Provider aliases can change upstream.
+
+The answer cache includes a fingerprint of the release and effective settings. A cache hit preserves the original model, including a fallback. For a change, copy v1 to v2, change its ID, set `BITLENS_RELEASE=v2` and restart. Check `GEMINI_MODEL` and `VLM_MODEL_NAME` overrides before rollout or rollback. Changing encoders also requires updating the Modal deployment and reindexing into a separate matching collection.
+
+## Automated RAG regression
+
+[GitHub Actions](.github/workflows/rag.yml) runs on pushes and pull requests. Run locally with Python 3.12, the production requirements and NumPy.
+
+```sh
+python -m benchmarks.regression
+```
+
+Six fictional North Quay report pages and six questions form the [reviewed baseline](benchmarks/golden/baseline.json). Modal encoded the pages and questions. Local Qdrant ranked the evidence and Gemini generated the answers. The initial capture and local replay both returned the correct page first for **6/6** questions (Recall@5 and nDCG@5 both **1.00**), with the expected number and correct source citations in **6/6** answers.
+
+CI reruns retrieval using recorded vectors and scores recorded answers against the returned page order. It fails on per-case score drops, evidence reorderings or a mismatched pipeline. This small test checks numeric presence and citation targets. It cannot detect live model drift or prove that every claim is grounded.
+
+Run `python -m benchmarks.regression --fresh` to compare new Modal embeddings and Gemini answers with the baseline. This uses provider credentials and may consume credits. For a deliberate release change, run again with `--fresh --capture`, review each answer, ranking and citation, then replace both files in `benchmarks/golden/` with the corresponding `baseline.candidate.json` and `vectors.candidate.npz` renamed to remove `.candidate`. Rerun the offline check before committing.
+
 ## Evaluation and verification
 
 The benchmark runners use external datasets and inference services. Review the individual [scripts](benchmarks/) before running them with billable credentials.

@@ -26,7 +26,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from src.cache import query_cache
-from src.config import settings
+from src.config import settings, RELEASE
+from src.pipeline import describe
 from src.encoder import encoder
 from src.generator import generator
 from src.judge import judge
@@ -388,7 +389,7 @@ class QueryRequest(BaseModel):
     question: Optional[str] = Field(default=None, description="Alias for query")
     doc_id: Optional[str] = Field(default=None, description="Optional document ID scope")
     department_id: Optional[str] = Field(default=None, description="Optional explicit department filter")
-    top_k: int = Field(default=10, ge=1, le=16)
+    top_k: int = Field(default=RELEASE.top_k, ge=1, le=16)
 
     audit: bool = Field(default=True, description="Run asynchronous VLM-as-a-Judge audit")
 
@@ -793,8 +794,10 @@ def query_documents(request: Request, body: QueryRequest, background_tasks: Back
 
     runtime.limit("query", profile["id"], 60)
     catalogs, stamp = workflow.plan(vector_store, [requested_dept] if requested_dept else allowed_depts, body)
-    cache_role = f"{resolved_role}:{stamp}:{body.top_k}:{body.audit}"
-    with span("cache") as info:
+    meta = describe(RELEASE, settings, top_k=body.top_k, stream=False,
+                    compare=bool(body.compare_to), audit=body.audit)
+    cache_role = f"{resolved_role}:{stamp}:{meta['pipeline_id']}"
+    with span("cache", **meta) as info:
         cached = query_cache.get(
             role=cache_role, department_id=requested_dept, doc_id=body.doc_id, query=query_text,
         )
@@ -816,6 +819,7 @@ def query_documents(request: Request, body: QueryRequest, background_tasks: Back
             "cited_pages": [],
             "retrieved_pages": [],
             "model": "none",
+            "pipeline": dict(meta, model="none"),
             "cache_hit": False,
             "search_ms": search_ms,
             "vlm_s": 0.0,
@@ -827,7 +831,7 @@ def query_documents(request: Request, body: QueryRequest, background_tasks: Back
         }
 
     t_vlm0 = time.perf_counter()
-    with span("generation") as info:
+    with span("generation", **meta) as info:
         if body.compare_to:
             metrics = {}
             answer = "".join(generator.stream_answer(workflow.prompt(query_text, body),
@@ -836,10 +840,11 @@ def query_documents(request: Request, body: QueryRequest, background_tasks: Back
             synthesis = dict(answer=answer, cited_sources=ids,
                              cited_pages=[retrieved_pages[i-1]["page_num"] for i in ids
                                           if 1 <= i <= len(retrieved_pages)],
+                             provider_version=metrics.get("provider_version"),
                              model=metrics.get("model", settings.GEMINI_MODEL), usage=metrics.get("usage"))
         else:
             synthesis = generator.generate_answer(query=query_text, retrieved_pages=retrieved_pages)
-        info.update(model=synthesis["model"], usage=synthesis.get("usage"))
+        info.update(provider_version=synthesis.get("provider_version"), model=synthesis["model"], usage=synthesis.get("usage"))
         if body.compare_to:
             info["invalid_citations"] = sum(not 1 <= i <= len(retrieved_pages) for i in ids)
         else:
@@ -881,6 +886,7 @@ def query_documents(request: Request, body: QueryRequest, background_tasks: Back
         "cited_pages": synthesis["cited_pages"],
         "retrieved_pages": serialized_pages,
         "model": synthesis["model"],
+        "pipeline": dict(meta, model=synthesis["model"], provider_version=synthesis.get("provider_version")),
         "finish_reason": finish_reason,
         "audit_id": audit_id,
         "cache_hit": False,
@@ -936,7 +942,9 @@ def stream_documents(request: Request, body: QueryRequest, background_tasks: Bac
         raise HTTPException(403, "Department unavailable.")
     runtime.limit("query", profile["id"], 60)
     catalogs, stamp = workflow.plan(vector_store, [dept] if dept else allowed, body)
-    key = dict(role=f"stream:{role}:{stamp}:{body.top_k}:{body.audit}", department_id=dept,
+    meta = describe(RELEASE, settings, top_k=body.top_k, stream=True,
+                    compare=bool(body.compare_to), audit=body.audit)
+    key = dict(role=f"stream:{role}:{stamp}:{meta['pipeline_id']}", department_id=dept,
                doc_id=body.doc_id, query=query)
 
     def event(kind, **data):
@@ -949,13 +957,13 @@ def stream_documents(request: Request, body: QueryRequest, background_tasks: Bac
 
         try:
             yield event("status", message="Searching pages")
-            with span("cache") as info:
+            with span("cache", **meta) as info:
                 cached = query_cache.get(**key)
                 info["hit"] = cached is not None
             if cached:
                 yield event("sources", pages=cached["pages"], cached=True)
                 yield event("delta", text=cached["text"], cached=True)
-                yield event("done", cached=True, audit_id=cached["audit_id"], total_ms=elapsed())
+                yield event("done", pipeline=cached["pipeline"], cached=True, audit_id=cached["audit_id"], total_ms=elapsed())
                 return
             pages = workflow.search(retriever, query, body, dept, allowed, catalogs)
             search_ms = elapsed()
@@ -964,10 +972,11 @@ def stream_documents(request: Request, body: QueryRequest, background_tasks: Bac
             yield event("sources", pages=sources)
             text = ""
             audit_id = None
+            pipeline = dict(meta, model="none")
             if not pages:
                 yield event("delta", text="No matching pages found. Try another question or report.")
             else:
-                with span("generation.stream") as info:
+                with span("generation.stream", **meta) as info:
                     chunks = generator.stream_answer(workflow.prompt(query, body), pages, metrics=info)
                     for chunk in chunks:
                         info.setdefault("first_token_ms", elapsed())
@@ -983,8 +992,10 @@ def stream_documents(request: Request, body: QueryRequest, background_tasks: Bac
                     numbered = [dict(p, page_num=i) for i, p in enumerate(pages, 1)]
                     labeled = re.sub(r"\[S(\d+)\]", r"[Page \1]", text)
                     background_tasks.add_task(_run_live_judge_audit, audit_id, query, labeled, numbered)
-                query_cache.set(**key, value=dict(pages=sources, text=text, audit_id=audit_id))
-            yield event("done", search_ms=search_ms, total_ms=elapsed(), audit_id=audit_id)
+                pipeline = dict(meta, model=info.get("model", settings.GEMINI_MODEL),
+                                provider_version=info.get("provider_version"))
+                query_cache.set(**key, value=dict(pipeline=pipeline, pages=sources, text=text, audit_id=audit_id))
+            yield event("done", pipeline=pipeline, search_ms=search_ms, total_ms=elapsed(), audit_id=audit_id)
         except Exception:
             logger.exception("Document stream failed")
             yield event("error", message="Could not complete the answer. Please retry.")

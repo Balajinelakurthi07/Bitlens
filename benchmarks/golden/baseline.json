@@ -1,0 +1,129 @@
+{
+  "cases_hash": "dd0056fc160ea54e6498b0f6d8688b20893986eced95a8b89cc271dc51cc2df1",
+  "vector_hash": "1906fb34b3c4ae8b3abcab690ba893b77d8528b31e55721e9e2328563f86de25",
+  "pipeline": {
+    "release": "v1",
+    "encoder": "vidore/colqwen2.5-v0.2",
+    "generator": "gemini-3.5-flash-lite",
+    "fallback": "gemini-3.5-flash-lite",
+    "top_k": 5,
+    "mode": "stream",
+    "compare": false,
+    "audit": false,
+    "collection": "golden",
+    "prompt_hash": "2f9a1aed227f94750de52e55e4405d95cc755b287d34fe1f6614c2f31d912b3f",
+    "pipeline_id": "3c0e60f79cb47cf511e068a4648046594038cafa8d02ef59ceda795a78af2a3f"
+  },
+  "records": [
+    {
+      "answer": "The reported total revenue was 846 million USD [S1].",
+      "context": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "model": "gemini-3.5-flash-lite",
+      "provider_version": "gemini-3.5-flash-lite"
+    },
+    {
+      "answer": "Based on the provided financial document, the cash on hand was 172 million USD [S2].",
+      "context": [
+        1,
+        2,
+        3,
+        5,
+        6
+      ],
+      "model": "gemini-3.5-flash-lite",
+      "provider_version": "gemini-3.5-flash-lite"
+    },
+    {
+      "answer": "Based on the provided financial document, the company had **3,912** full-time employees [S3].",
+      "context": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "model": "gemini-3.5-flash-lite",
+      "provider_version": "gemini-3.5-flash-lite"
+    },
+    {
+      "answer": "Based on the provided financial document pages, the operating margin was 23 percent [S4].",
+      "context": [
+        1,
+        2,
+        3,
+        4,
+        6
+      ],
+      "model": "gemini-3.5-flash-lite",
+      "provider_version": "gemini-3.5-flash-lite"
+    },
+    {
+      "answer": "Based on the provided financial documents for FY 2025, capital expenditures were 59 million USD [S4].",
+      "context": [
+        1,
+        2,
+        3,
+        5,
+        6
+      ],
+      "model": "gemini-3.5-flash-lite",
+      "provider_version": "gemini-3.5-flash-lite"
+    },
+    {
+      "answer": "Based on the provided document pages, the company operated 41 active warehouses (sites) [S5].",
+      "context": [
+        1,
+        3,
+        4,
+        5,
+        6
+      ],
+      "model": "gemini-3.5-flash-lite",
+      "provider_version": "gemini-3.5-flash-lite"
+    }
+  ],
+  "scores": [
+    {
+      "recall@5": 1,
+      "ndcg@5": 1.0,
+      "expected_number": 1,
+      "citation_target": 1
+    },
+    {
+      "recall@5": 1,
+      "ndcg@5": 1.0,
+      "expected_number": 1,
+      "citation_target": 1
+    },
+    {
+      "recall@5": 1,
+      "ndcg@5": 1.0,
+      "expected_number": 1,
+      "citation_target": 1
+    },
+    {
+      "recall@5": 1,
+      "ndcg@5": 1.0,
+      "expected_number": 1,
+      "citation_target": 1
+    },
+    {
+      "recall@5": 1,
+      "ndcg@5": 1.0,
+      "expected_number": 1,
+      "citation_target": 1
+    },
+    {
+      "recall@5": 1,
+      "ndcg@5": 1.0,
+      "expected_number": 1,
+      "citation_target": 1
+    }
+  ]
+}

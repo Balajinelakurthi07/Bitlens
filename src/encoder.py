@@ -7,7 +7,9 @@ from PIL import Image
 
 logger = logging.getLogger("colqwen_encoder")
 
-MODEL_NAME = "vidore/colqwen2.5-v0.2"
+from src.config import RELEASE
+
+MODEL_NAME = RELEASE.encoder
 MODAL_APP_NAME = "visrag-colqwen-encoder"
 MODAL_CLASS_NAME = "ColQwenRemoteEncoder"
 

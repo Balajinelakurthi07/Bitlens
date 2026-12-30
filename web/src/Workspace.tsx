@@ -87,6 +87,15 @@ type Turn = {
   text: string;
   pages: Page[];
   info?: string;
+  pipeline?: {
+    release: string;
+    model: string;
+    provider_version?: string;
+    encoder: string;
+    prompt_hash: string;
+    pipeline_id: string;
+    top_k: number;
+  };
   audit?: string;
 };
 export function Workspace({
@@ -304,6 +313,7 @@ export function Workspace({
             writer.push(ev.text);
           }
           if (ev.type === "done") {
+            turn.pipeline = ev.pipeline;
             await writer.finish();
             if (control.signal.aborted) return;
             turn.info = ev.cached
@@ -471,6 +481,17 @@ export function Workspace({
                 <details>
                   <summary>Behind this answer</summary>
                   <p>{t.info}</p>
+                  {t.pipeline && (
+                    <p style={{ overflowWrap: "anywhere" }}>
+                      Release {t.pipeline.release} ·{" "}
+                      {t.pipeline.provider_version || t.pipeline.model}
+                      <br />
+                      {t.pipeline.encoder} · Top {t.pipeline.top_k}
+                      <br />
+                      Prompts {t.pipeline.prompt_hash.slice(0, 10)} · Pipeline{" "}
+                      {t.pipeline.pipeline_id.slice(0, 10)}
+                    </p>
+                  )}
                   {t.pages.map((p, j) => (
                     <button key={j} onClick={() => view(p)}>
                       S{j + 1} · {p.doc_name} · {p.page_num} ·{" "}

@@ -1,0 +1,8 @@
+[
+  {"topic":"Revenue","metric":"Total revenue","value":"846","unit":"million USD","question":"What was the reported total revenue in millions of USD?"},
+  {"topic":"Liquidity","metric":"Cash on hand","value":"172","unit":"million USD","question":"How much cash was on hand in millions of USD?"},
+  {"topic":"People","metric":"Full-time employees","value":"3912","unit":"people","question":"How many full-time employees did the company have?"},
+  {"topic":"Profitability","metric":"Operating margin","value":"23","unit":"percent","question":"What was the operating margin as a percentage?"},
+  {"topic":"Capital investment","metric":"Capital expenditures","value":"59","unit":"million USD","question":"How much were capital expenditures in millions of USD?"},
+  {"topic":"Operations","metric":"Active warehouses","value":"41","unit":"sites","question":"How many active warehouses did the company operate?"}
+]

@@ -5,21 +5,11 @@ from typing import List, Dict, Any, Optional
 from PIL import Image
 from src import gemini
 from google.genai import types
-from src.config import settings
+from src.config import settings, RELEASE
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """You are an audited Financial Intelligence Assistant.
-Your task is to answer the user's question with surgical precision based ONLY on the provided financial document page screenshots.
-
-CRITICAL INSTRUCTIONS:
-1. Exact Numerical Fidelity: Read numbers, percentages, currency values, dates, and axis labels directly from the visible tables and charts. Do not guess, round, or extrapolate unless requested.
-2. Mandatory Inline Citations: Every factual sentence you write MUST have an inline page citation tag in the format: [Page X] (e.g., "Gross profit was $734M [Page 8].").
-3. Chart & Visual Analysis: If answering from a chart, specify the chart title, axis units, trend direction, and exact data points where visible.
-4. Cross-Document Comparisons: When comparing multiple companies/documents (even across different currencies such as KRW vs. USD or when one metric is absent on a summary page), present the exact visible metrics side-by-side with [Page X] citations, and ALWAYS include a clear **Conclusion** section comparing scale-invariant metrics (YoY/QoQ growth rates, operating margin %, and net profitability).
-5. Refusal Policy: Only if NONE of the provided page images contain relevant information for the question, reply ONLY with:
-"The requested information is not available in the provided document pages."
-"""
+SYSTEM_PROMPT = RELEASE.prompts.answer
 
 
 def usage(response):
@@ -68,7 +58,7 @@ class MultimodalGenerator:
         models_to_try = [self.model_name]
         if settings.VLM_MODEL_NAME not in models_to_try:
             models_to_try.append(settings.VLM_MODEL_NAME)
-        models_to_try.append("gemini-2.5-flash-lite")
+        models_to_try.append(RELEASE.fallback)
 
         last_error = None
         for m in dict.fromkeys(models_to_try):
@@ -78,9 +68,9 @@ class MultimodalGenerator:
                     contents=contents,
                     config=types.GenerateContentConfig(
                         system_instruction=SYSTEM_PROMPT,
-                        max_output_tokens=4096,
+                        max_output_tokens=RELEASE.max_output_tokens,
                         media_resolution="MEDIA_RESOLUTION_HIGH",
-                        thinking_config=types.ThinkingConfig(thinking_budget=1024),
+                        thinking_config=types.ThinkingConfig(thinking_budget=RELEASE.thinking_budget),
                     ),
                 )
                 answer_text = (response.text or "").strip()
@@ -100,6 +90,7 @@ class MultimodalGenerator:
                     "answer": answer_text,
                     "cited_pages": cited_pages,
                     "model": m,
+                    "provider_version": getattr(response, "model_version", None),
                     "usage": usage(response),
                     "finish_reason": finish_reason,
                 }
@@ -114,7 +105,7 @@ class MultimodalGenerator:
 
 
     @staticmethod
-    def _contents(query, retrieved_pages, citation="[Page X]"):
+    def _contents(query, retrieved_pages, citation=RELEASE.prompts.page_citation):
         # Prepare multimodal contents: system prompt, page images with page labels, and question
         contents: List[Any] = []
 
@@ -123,7 +114,7 @@ class MultimodalGenerator:
             page_num = p["page_num"]
             doc_name = p.get("doc_name", "Document")
             period = " | As of " + p["evidence_date"] if p.get("evidence_date") else ""
-            contents.append(f"--- Source S{index} | Document: {doc_name} | Page {page_num}{period} ---")
+            contents.append(RELEASE.prompts.source.format(index=index, doc_name=doc_name, page_num=page_num, period=period))
 
             pil_img: Image.Image = p["image"]
             buf = io.BytesIO()
@@ -132,7 +123,7 @@ class MultimodalGenerator:
 
         # Add user question
         contents.append(
-            f"Based strictly on the pages provided above, answer the following question with inline citations {citation}:\nQuestion: {query}"
+            RELEASE.prompts.question.format(citation=citation, query=query)
         )
 
         return contents
@@ -141,13 +132,13 @@ class MultimodalGenerator:
         """Use source IDs so equal page numbers in different reports stay distinct."""
         if not self.client:
             raise RuntimeError("Gemini is not configured")
-        contents = self._contents(query, retrieved_pages, "[S1], [S2] etc. using the supplied source IDs")
+        contents = self._contents(query, retrieved_pages, RELEASE.prompts.stream_citation)
         config = types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT.replace("[Page X]", "[S1]").replace("[Page 8]", "[S2]"),
-            max_output_tokens=4096,
+            system_instruction=RELEASE.prompts.stream,
+            max_output_tokens=RELEASE.max_output_tokens,
             media_resolution="MEDIA_RESOLUTION_HIGH",
         )
-        models = dict.fromkeys([self.model_name, settings.VLM_MODEL_NAME, "gemini-2.5-flash-lite"])
+        models = dict.fromkeys([self.model_name, settings.VLM_MODEL_NAME, RELEASE.fallback])
         for model in models:
             emitted = False
             complete = False
@@ -157,6 +148,8 @@ class MultimodalGenerator:
                 ):
                     if metrics is not None:
                         metrics["model"] = model
+                        if getattr(chunk, "model_version", None):
+                            metrics["provider_version"] = chunk.model_version
                         if usage(chunk):
                             metrics["usage"] = usage(chunk)
                     if chunk.candidates and chunk.candidates[0].finish_reason:

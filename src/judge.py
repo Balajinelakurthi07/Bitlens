@@ -8,30 +8,11 @@ from typing import Any, Dict, List, Optional
 from PIL import Image
 from src import gemini
 from google.genai import types
-from src.config import settings
+from src.config import settings, RELEASE
 
 logger = logging.getLogger(__name__)
 
-JUDGE_SYSTEM_PROMPT = """You are an impartial, strict Financial AI Auditor (VLM-as-a-Judge).
-You will be given:
-1. A user question
-2. Retrieved financial document page screenshots (with [Page X] headers)
-3. The system's generated answer
-4. Optionally, a ground-truth reference answer
-
-Score the generated answer on a 1-5 integer scale (1 = completely wrong/hallucinated, 5 = flawless) across:
-- visual_faithfulness: Are ALL numbers, dates, entities, and claims strictly supported by the visible page screenshots? Deduct heavily for any hallucinated or extrapolated number.
-- citation_precision: Does every factual claim carry a [Page X] tag pointing to the actual page screenshot where that fact appears?
-- answer_correctness: (Only if a ground-truth reference answer is provided; otherwise null) Does the generated answer match the reference answer in numerical accuracy and conclusion?
-
-Return ONLY valid JSON matching this schema:
-{
-  "visual_faithfulness": <int 1-5>,
-  "citation_precision": <int 1-5>,
-  "answer_correctness": <int 1-5 or null>,
-  "rationale": "<concise 1-2 sentence audit explanation>"
-}
-"""
+JUDGE_SYSTEM_PROMPT = RELEASE.prompts.judge
 
 
 class VLMJudge:

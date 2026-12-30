@@ -1,34 +1,36 @@
 flowchart TB
-  UI["React + TypeScript · As of / Compare dates"] --> API["FastAPI · Auth and department access"]
-  API -->|Upload PDF| Q["Neon · durable upload queue"]
-  Q --> W["Render worker thread · SHA-256 deduplication"]
-  W -->|Lock hash and series| PG[("PostgreSQL · revision registry")]
-  W --> PDF["Render PDF pages"]
-  PDF --> R2[("R2 / shared page storage")]
-  PDF --> GPU["ColQwen2.5 · Modal GPU"]
-  GPU -->|Page vectors| V[("Qdrant · MaxSim")]
-  W -->|Publish after indexing| PG
-  API -->|Question| S["Resolve authorized revisions"]
-  PG --> S
-  S --> C{"Redis answer cache"}
-  C -->|Miss| D{"Compare dates?"}
-  D -->|No| R["Visual retrieval"]
-  D -->|Yes| G["LangGraph · parallel date searches"]
-  G --> R
-  R -->|Query embedding on cache miss| GPU
-  R -->|Eligible document IDs| V
-  R -->|Load evidence| R2
-  R --> E{"Required pages found?"}
-  E -->|Retry missing comparison once| G
-  E -->|Insufficient evidence| F["No answer"]
-  E -->|Yes| L["Gemini Vision · cited synthesis"]
-  L --> A["Stream or JSON answer"]
+  UI["React + TypeScript"] --> API["FastAPI · auth and department access"]
+  API -->|PDF| Q["Neon upload queue or optional Redis + RQ"]
+  Q --> W["Ingestion worker · SHA-256 deduplication"]
+  W -->|Lock and publish revisions| DB[("Neon PostgreSQL · effective dates")]
+  W --> P["Render PDF pages"]
+  P --> S[("R2 · page images")]
+  P --> M["Modal · ColQwen2.5"]
+  M -->|Page vectors| V[("Qdrant · MaxSim")]
+  API -->|Question| D["Resolve authorized revisions"]
+  DB --> D
+  D --> C{"Redis answer cache"}
+  B["Versioned models and prompts"] -->|Pipeline ID| C
+  C -->|Miss| G["Search or LangGraph date comparison"]
+  G --> R["Visual retrieval"]
+  R -->|Embedding cache miss| M
+  R -->|Eligible IDs| V
+  R -->|Evidence| S
+  R -->|Pages found| L["Gemini · cited answer"]
+  B --> L
+  L --> J["Optional judge"]
+  L --> A["Stream or JSON with model and release"]
   C -->|Hit| A
-  L --> J["Optional background judge"]
+  R -->|No evidence| A
   A --> UI
-  F --> UI
-  API -.-> T["Trace ID · logs and optional Langfuse"]
+  API -.-> T["Trace IDs · logs and optional Langfuse"]
   W -.-> T
   R -.-> T
   L -.-> T
   J -.-> T
+  subgraph Quality
+    CI["GitHub Actions"] --> H["Replay saved vectors and answers in local Qdrant"]
+    H --> E["Check ranking, numbers and citations"]
+    F["Manual fresh run · Modal and Gemini"] --> E
+  end
+  B -.-> H

@@ -1,0 +1,26 @@
+name: RAG regression
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-prod.txt
+      - run: python -m pip install -r requirements-prod.txt numpy pytest httpx
+      - run: python -m pytest -q tests/test_pipeline.py tests/test_versions.py tests/test_retriever.py tests/test_judge.py
+      - name: Replay synthetic questions against local Qdrant
+        shell: bash
+        run: |
+          python -m benchmarks.regression | tee report.json
+      - if: always()
+        run: |
+          if test -s report.json; then
+            sed 's/^/    /' report.json >> "$GITHUB_STEP_SUMMARY"
+          fi

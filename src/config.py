@@ -13,6 +13,11 @@ except ImportError:
     pass
 
 
+from src.pipeline import load_release
+
+RELEASE = load_release(os.getenv("BITLENS_RELEASE", "v1"))
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=str(ENV_PATH) if ENV_PATH.exists() else None,
@@ -35,11 +40,11 @@ class Settings(BaseSettings):
     # Gemini Multimodal LLM
     GEMINI_API_KEY: Optional[str] = None
     GEMINI_API: Optional[str] = None
-    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
-    VLM_MODEL_NAME: str = "gemini-3.5-flash-lite"
+    GEMINI_MODEL: str = RELEASE.generator
+    VLM_MODEL_NAME: str = RELEASE.generator
 
     # ColQwen Visual Embedding Model (vidore/colqwen2-v1.0 or vidore/colqwen2.5-v0.2)
-    COLQWEN_MODEL_NAME: str = "vidore/colqwen2-v1.0"
+    COLQWEN_MODEL_NAME: str = RELEASE.encoder
 
     # Cloudflare R2 / S3 Storage
     R2_ENDPOINT_URL: Optional[str] = None
