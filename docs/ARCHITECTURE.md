@@ -1,10 +1,10 @@
 # BitLens system architecture
 
-[![BitLens system architecture](../Bitlens.png)](../Bitlens.png)
+[![BitLens system architecture](runtime.png)](runtime.png)
 
-[Full-size PNG](../Bitlens.png) · [Project structure](../README.md#project-structure) · [Research citation](../README.md#references--citations)
+[Runtime](runtime.png) · [Request trace](trace.png) · [Release quality](quality.png) · [Project structure](../README.md#project-structure) · [Research citation](../README.md#references--citations)
 
-The diagram covers access control, ingestion, storage, retrieval, evaluation and the split-screen interface. The Gemini model is configurable. The current streaming path runs the optional judge in the background.
+The [README](../README.md#architecture) shows all three diagrams. To regenerate them with Chrome and the web dependencies installed, run `node diagrams.mjs` from `web/`.
 
 ## 1. Offline indexing
 

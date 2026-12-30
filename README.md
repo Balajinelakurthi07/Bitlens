@@ -20,11 +20,25 @@ The browser demo includes a single Tesla page and three prewritten answers. The 
 
 ## Architecture
 
-[![BitLens architecture from access control and ingestion through visual retrieval, evaluation and cited answers](Bitlens.png)](Bitlens.png)
+### 1. Runtime architecture
 
-[Open the diagram at full size](Bitlens.png) · [Implementation notes](docs/ARCHITECTURE.md)
+[![PDF ingestion, authorized revision selection, Redis cache lookup and visual retrieval through to a cited answer](docs/runtime.png)](docs/runtime.png)
 
-The diagram follows a report from upload to a cited answer. In the current implementation, signed sessions determine department access and the optional judge evaluates answers in the background after streaming.
+Redis stores answers and query vectors for up to an hour. An answer hit skips retrieval and generation. A vector hit saves only the encoding step. Redis also tracks rate limits and audit status. The optional RQ worker uses Redis for jobs, while the durable upload queue uses Neon.
+
+### 2. Request tracing and review
+
+[![Trace ID from request entry to response delivery, followed by optional background review](docs/trace.png)](docs/trace.png)
+
+Access checks can reject a request, and missing evidence stops generation. The optional judge reviews the answer **after delivery**. Its score helps investigate unsupported claims without delaying the stream. It cannot prevent a user from seeing an incorrect answer. Use the response’s `X-Trace-ID` to locate the corresponding logs or Langfuse trace.
+
+### 3. AI quality and releases
+
+[![GitHub Actions replays recorded cases, fresh evaluation calls providers and reviewed releases update the baseline](docs/quality.png)](docs/quality.png)
+
+[Automated replay](#automated-rag-regression) catches ranking, evidence and configuration changes. A fresh run tests live provider responses. [Release files](src/releases/) track model and prompt changes.
+
+[Implementation notes](docs/ARCHITECTURE.md) · [Diagram source](web/diagrams.mjs)
 
 ### How it works
 
@@ -107,8 +121,8 @@ Bitlens/
 │   ├── eval_financebench.py   # Evidence page retrieval
 │   ├── eval_llm_judge.py      # Answer evaluation
 │   └── BENCHMARK_REPORT.md    # FP32 and binary retrieval results
-├── Bitlens.png                # System architecture diagram
 ├── docs/
+│   ├── runtime.png, trace.png, quality.png  # Architecture diagrams
 │   ├── ARCHITECTURE.md        # Design and implementation notes
 │   └── media/                 # Video, screenshots and animations
 ├── tests/                     # API, retrieval, rendering and evaluation tests
@@ -194,7 +208,7 @@ Open **Compare dates** in the signed-in workspace to ask about two snapshots. La
 
 Each upload and query returns an `X-Trace-ID`. On Render, Neon holds revision metadata and the durable ingestion queue. Redis handles caches, audit state and quotas. A single worker thread runs inside the free web service. RQ remains an optional separate deployment. Langfuse correlates upload, retrieval, generation and evaluation spans.
 
-[Deployment, migration, test evidence and limitations](docs/OPERATIONS.md) · [Mermaid diagram source](docs/bitlens.mmd)
+[Deployment, migration, test evidence and limitations](docs/OPERATIONS.md) · [Architecture diagrams](#architecture)
 
 ### API and operations
 
