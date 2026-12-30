@@ -977,3 +977,71 @@ th {
 .compare[open] summary {
   margin-bottom: 8px;
 }
+.modeChoice {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 10px 20px 0;
+  color: #b7bcca;
+}
+.modeChoice button,
+.verdict {
+  padding: 6px 11px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+.modeChoice button[aria-pressed="true"] {
+  color: #ebe8ff;
+  background: #353251;
+  border-color: #9187db;
+}
+.modeChoice small {
+  font-size: 12px;
+  margin-left: 5px;
+}
+.modeChoice + .composer {
+  margin-top: 10px;
+}
+.verdict {
+  color: #f7cf91;
+}
+.verdict.passed {
+  color: #94edcf;
+  border-color: #356357;
+}
+.reviewProgress {
+  color: #cec6ff;
+  font-size: 14px;
+}
+.reviewProgress:after {
+  display: block;
+  content: "";
+  height: 3px;
+  border-radius: 4px;
+  margin-top: 10px;
+  background: linear-gradient(90deg, #383652, #8e8aff, #75ebdb, #383652);
+  background-size: 220% 100%;
+  animation: reviewSweep 1.8s linear infinite;
+}
+.reviewProgress span {
+  display: inline-block;
+  animation: reviewIn 0.25s ease-out;
+}
+@keyframes reviewSweep {
+  to {
+    background-position: 220% 0;
+  }
+}
+@keyframes reviewIn {
+  from {
+    opacity: 0.3;
+    transform: translateY(3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reviewProgress:after,
+  .reviewProgress span {
+    animation: none;
+  }
+}

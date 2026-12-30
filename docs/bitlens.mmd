@@ -1,36 +1,30 @@
 flowchart TB
-  UI["React + TypeScript"] --> API["FastAPI · auth and department access"]
-  API -->|PDF| Q["Neon upload queue or optional Redis + RQ"]
-  Q --> W["Ingestion worker · SHA-256 deduplication"]
-  W -->|Lock and publish revisions| DB[("Neon PostgreSQL · effective dates")]
-  W --> P["Render PDF pages"]
-  P --> S[("R2 · page images")]
-  P --> M["Modal · ColQwen2.5"]
-  M -->|Page vectors| V[("Qdrant · MaxSim")]
-  API -->|Question| D["Resolve authorized revisions"]
-  DB --> D
-  D --> C{"Redis answer cache"}
-  B["Versioned models and prompts"] -->|Pipeline ID| C
-  C -->|Miss| G["Search or LangGraph date comparison"]
-  G --> R["Visual retrieval"]
-  R -->|Embedding cache miss| M
-  R -->|Eligible IDs| V
-  R -->|Evidence| S
-  R -->|Pages found| L["Gemini · cited answer"]
-  B --> L
-  L --> J["Optional judge"]
-  L --> A["Stream or JSON with model and release"]
-  C -->|Hit| A
-  R -->|No evidence| A
-  A --> UI
-  API -.-> T["Trace IDs · logs and optional Langfuse"]
-  W -.-> T
-  R -.-> T
-  L -.-> T
-  J -.-> T
-  subgraph Quality
-    CI["GitHub Actions"] --> H["Replay saved vectors and answers in local Qdrant"]
-    H --> E["Check ranking, numbers and citations"]
-    F["Manual fresh run · Modal and Gemini"] --> E
+  U([React workspace]) --> A["FastAPI · signed session<br/>Department access and Redis limits"]
+  subgraph INDEX["01 · Index a report"]
+    W["Neon queue or optional RQ<br/>SHA-256 duplicate check"] -->|New PDF| P["PDFium renders pages<br/>Modal encodes with ColQwen2.5"]
+    P --> V[("Qdrant · page vectors<br/>R2 · page images")]
+    V -->|Publish| N[("Neon · dated revisions")]
   end
-  B -.-> H
+  subgraph SEARCH["02 · Find evidence"]
+    D["Select authorized dates<br/>and document scope"] --> C{"Answer mode"}
+    C -->|Fast| K["Redis answer cache"]
+    K -->|Miss| R["Query vectors · Redis or Modal<br/>Qdrant MaxSim and R2 pages"]
+    C -->|Verified| R
+    R -->|Evidence| G["Gemini · versioned prompts"]
+  end
+  A -->|Upload| W
+  A -->|Question| D
+  N -.->|Eligible revisions| R
+  G -->|Fast| F["Stream immediately<br/>Optional audit after delivery"]
+  G -->|Verified| J["Private draft · visual judge<br/>One revision if needed"]
+  J -->|Pass| Y([Cited answer])
+  J -->|Failed or unavailable| B([Withhold answer])
+  F --> Y
+  K -->|Hit| Y
+  R -->|No evidence| B
+  classDef safe fill:#dff6ed,stroke:#389477,color:#143b33
+  classDef hold fill:#fff0dc,stroke:#cb8943,color:#543611
+  class U,Y safe
+  class B hold
+  style INDEX fill:#effbf6,stroke:#94bfae,color:#17372a
+  style SEARCH fill:#eff5ff,stroke:#9aafd2,color:#142b53

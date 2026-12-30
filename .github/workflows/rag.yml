@@ -14,7 +14,7 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-prod.txt
       - run: python -m pip install -r requirements-prod.txt numpy pytest httpx
-      - run: python -m pytest -q tests/test_pipeline.py tests/test_versions.py tests/test_retriever.py tests/test_judge.py
+      - run: python -m pytest -q tests/test_pipeline.py tests/test_verification.py tests/test_versions.py tests/test_retriever.py tests/test_judge.py
       - name: Replay synthetic questions against local Qdrant
         shell: bash
         run: |

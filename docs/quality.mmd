@@ -1,0 +1,14 @@
+flowchart TB
+  A["Model or prompt change"] --> B["Versioned release"]
+  B --> C["GitHub Actions · push or pull request"]
+  C --> D["API tests<br/>Cache isolation and draft blocking"]
+  C --> E["Offline replay · local Qdrant<br/>Six saved questions and answers"]
+  D --> F{"Checks pass?"}
+  E -->|Ranking, numbers and citations| F
+  F -->|Yes| G([CI passes])
+  F -->|No| H["Inspect failures"]
+  B -.->|Manual| I["Fresh run · Modal and Gemini"]
+  I --> J["Review pages, answers and scores"]
+  J -->|Approved change| K["Commit baseline and rerun CI"]
+  classDef pass fill:#dff6ed,stroke:#389477,color:#143b33
+  class G pass

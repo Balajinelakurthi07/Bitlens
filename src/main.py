@@ -14,11 +14,11 @@ import time
 import uuid
 from collections import OrderedDict
 from src.versions import day, timeline
-from src import runtime, workflow, durable
+from src import runtime, workflow, durable, verification
 from src.telemetry import TraceMiddleware, span, current as trace_context
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Literal, Any, Dict, List, Optional
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -383,6 +383,7 @@ class LoginRequest(BaseModel):
 
 
 class QueryRequest(BaseModel):
+    mode: Literal["fast", "verified"] = "fast"
     compare_to: Optional[date] = None
     as_of: Optional[date] = None
     query: Optional[str] = Field(default=None, description="User financial/legal question")
@@ -794,11 +795,13 @@ def query_documents(request: Request, body: QueryRequest, background_tasks: Back
 
     runtime.limit("query", profile["id"], 60)
     catalogs, stamp = workflow.plan(vector_store, [requested_dept] if requested_dept else allowed_depts, body)
-    meta = describe(RELEASE, settings, top_k=body.top_k, stream=False,
-                    compare=bool(body.compare_to), audit=body.audit)
+    meta = describe(RELEASE, settings, top_k=body.top_k, stream=body.mode == "verified",
+                    compare=bool(body.compare_to), audit=body.audit or body.mode == "verified")
+    if body.mode == "verified":
+        meta = verification.describe(meta)
     cache_role = f"{resolved_role}:{stamp}:{meta['pipeline_id']}"
-    with span("cache", **meta) as info:
-        cached = query_cache.get(
+    with span("cache", bypassed=body.mode == "verified", **meta) as info:
+        cached = None if body.mode == "verified" else query_cache.get(
             role=cache_role, department_id=requested_dept, doc_id=body.doc_id, query=query_text,
         )
         info["hit"] = cached is not None
@@ -812,6 +815,16 @@ def query_documents(request: Request, body: QueryRequest, background_tasks: Back
     t_search0 = time.perf_counter()
     retrieved_pages = workflow.search(retriever, query_text, body, requested_dept, allowed_depts, catalogs)
     search_ms = round((time.perf_counter() - t_search0) * 1000, 1)
+
+    if body.mode == "verified":
+        result = list(verification.run(query_text, body, retrieved_pages, meta))[-1]
+        result.pop("type")
+        return dict(**result, model=result["pipeline"]["model"], cache_hit=False,
+                    retrieved_pages=[{**public_page(p), "image_url": f"/api/pages/{p['doc_id']}/{p['page_num']}"}
+                                     for p in retrieved_pages],
+                    audit_id=None, role=resolved_role, allowed_department_ids=allowed_depts,
+                    active_acl=active_acl, acl_scope=active_acl, search_ms=search_ms,
+                    total_ms=round((time.perf_counter()-t_total0)*1000, 2))
 
     if not retrieved_pages:
         return {
@@ -930,6 +943,11 @@ def get_page_image(request: Request, doc_id: str, page_num: int):
     )
 
 
+def public_page(page):
+    return {key: page.get(key) for key in ("doc_id", "doc_name", "page_num", "total_pages",
+            "score", "is_matched", "series_id", "valid_from", "valid_to", "evidence_date")}
+
+
 @app.post("/api/query/stream")
 def stream_documents(request: Request, body: QueryRequest, background_tasks: BackgroundTasks):
     """Newline-delimited JSON with early evidence and incremental Gemini output."""
@@ -943,7 +961,9 @@ def stream_documents(request: Request, body: QueryRequest, background_tasks: Bac
     runtime.limit("query", profile["id"], 60)
     catalogs, stamp = workflow.plan(vector_store, [dept] if dept else allowed, body)
     meta = describe(RELEASE, settings, top_k=body.top_k, stream=True,
-                    compare=bool(body.compare_to), audit=body.audit)
+                    compare=bool(body.compare_to), audit=body.audit or body.mode == "verified")
+    if body.mode == "verified":
+        meta = verification.describe(meta)
     key = dict(role=f"stream:{role}:{stamp}:{meta['pipeline_id']}", department_id=dept,
                doc_id=body.doc_id, query=query)
 
@@ -957,8 +977,8 @@ def stream_documents(request: Request, body: QueryRequest, background_tasks: Bac
 
         try:
             yield event("status", message="Searching pages")
-            with span("cache", **meta) as info:
-                cached = query_cache.get(**key)
+            with span("cache", bypassed=body.mode == "verified", **meta) as info:
+                cached = None if body.mode == "verified" else query_cache.get(**key)
                 info["hit"] = cached is not None
             if cached:
                 yield event("sources", pages=cached["pages"], cached=True)
@@ -967,9 +987,17 @@ def stream_documents(request: Request, body: QueryRequest, background_tasks: Bac
                 return
             pages = workflow.search(retriever, query, body, dept, allowed, catalogs)
             search_ms = elapsed()
-            sources = [{k: p.get(k) for k in ("doc_id", "doc_name", "page_num", "total_pages",
-                                               "score", "is_matched", "series_id", "valid_from", "valid_to", "evidence_date")} for p in pages]
+            sources = [public_page(p) for p in pages]
             yield event("sources", pages=sources)
+            if body.mode == "verified":
+                for item in verification.run(query, body, pages, meta):
+                    if item["type"] == "status":
+                        yield event("status", message=item["message"])
+                    else:
+                        yield event("delta", text=item["answer"])
+                        yield event("done", verification=item["verification"], pipeline=item["pipeline"],
+                                    search_ms=search_ms, total_ms=elapsed(), audit_id=None)
+                return
             text = ""
             audit_id = None
             pipeline = dict(meta, model="none")

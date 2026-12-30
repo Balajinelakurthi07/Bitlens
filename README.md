@@ -20,31 +20,145 @@ The browser demo includes a single Tesla page and three prewritten answers. The 
 
 ## Architecture
 
-### 1. Runtime architecture
+### 1. System architecture
 
-[![PDF ingestion, authorized revision selection, Redis cache lookup and visual retrieval through to a cited answer](docs/runtime.png)](docs/runtime.png)
+```mermaid
+flowchart TB
+  U([React workspace]) --> A["FastAPI · signed session<br/>Department access and Redis limits"]
+  subgraph INDEX["01 · Index a report"]
+    W["Neon queue or optional RQ<br/>SHA-256 duplicate check"] -->|New PDF| P["PDFium renders pages<br/>Modal encodes with ColQwen2.5"]
+    P --> V[("Qdrant · page vectors<br/>R2 · page images")]
+    V -->|Publish| N[("Neon · dated revisions")]
+  end
+  subgraph SEARCH["02 · Find evidence"]
+    D["Select authorized dates<br/>and document scope"] --> C{"Answer mode"}
+    C -->|Fast| K["Redis answer cache"]
+    K -->|Miss| R["Query vectors · Redis or Modal<br/>Qdrant MaxSim and R2 pages"]
+    C -->|Verified| R
+    R -->|Evidence| G["Gemini · versioned prompts"]
+  end
+  A -->|Upload| W
+  A -->|Question| D
+  N -.->|Eligible revisions| R
+  G -->|Fast| F["Stream immediately<br/>Optional audit after delivery"]
+  G -->|Verified| J["Private draft · visual judge<br/>One revision if needed"]
+  J -->|Pass| Y([Cited answer])
+  J -->|Failed or unavailable| B([Withhold answer])
+  F --> Y
+  K -->|Hit| Y
+  R -->|No evidence| B
+  classDef safe fill:#dff6ed,stroke:#389477,color:#143b33
+  classDef hold fill:#fff0dc,stroke:#cb8943,color:#543611
+  class U,Y safe
+  class B hold
+  style INDEX fill:#effbf6,stroke:#94bfae,color:#17372a
+  style SEARCH fill:#eff5ff,stroke:#9aafd2,color:#142b53
+```
 
-Redis stores answers and query vectors for up to an hour. An answer hit skips retrieval and generation. A vector hit saves only the encoding step. Redis also tracks rate limits and audit status. The optional RQ worker uses Redis for jobs, while the durable upload queue uses Neon.
+[Mermaid source](docs/bitlens.mmd) · [Full-size PNG](docs/runtime.png) · [Implementation notes](docs/ARCHITECTURE.md)
 
-### 2. Request tracing and review
+Redis caches Fast answers and query vectors for up to one hour. A Fast answer hit skips retrieval and generation. A vector hit skips only query encoding. Both modes enforce department access and use dated document revisions. Redis also tracks limits and audit status. Neon holds durable upload jobs, with RQ available as an alternative.
 
-[![Trace ID from request entry to response delivery, followed by optional background review](docs/trace.png)](docs/trace.png)
+### 2. Request tracing and verification
 
-Access checks can reject a request, and missing evidence stops generation. The optional judge reviews the answer **after delivery**. Its score helps investigate unsupported claims without delaying the stream. It cannot prevent a user from seeing an incorrect answer. Use the response’s `X-Trace-ID` to locate the corresponding logs or Langfuse trace.
+<details>
+<summary>Show the Mermaid sequence from request entry to response and review</summary>
+
+```mermaid
+sequenceDiagram
+    participant UI as React
+    participant API as FastAPI
+    participant AI as Gemini
+    participant T as Logs / Langfuse
+    UI->>API: Ask a question
+    API->>T: Start trace · access and revisions
+    API-->>UI: X-Trace-ID and progress
+    API->>T: Cache and retrieval spans
+    alt Fast · answer hit
+        API-->>UI: Cached answer and sources
+    else No matching pages
+        API-->>UI: No evidence · skip generation
+    else Fast · new answer
+        API->>AI: Question and source images
+        AI-->>API: Text chunks
+        API-->>UI: Stream answer and finish
+        opt Background audit
+            API->>AI: Review delivered answer
+            AI-->>API: Score available by audit ID
+        end
+    else Verified · fresh review
+        loop Up to two drafts
+            API-->>UI: Progress only
+            API->>AI: Generate private draft
+            API->>API: Check source IDs and dates
+            API->>AI: Review valid draft against images
+            AI-->>API: Grounding and citation scores
+        end
+        API-->>UI: Approved answer or safe message
+    end
+    API->>T: Record timing and outcome
+```
+
+</details>
+
+[Mermaid source](docs/trace.mmd) · [Full-size PNG](docs/trace.png)
+
+Use the response’s `X-Trace-ID` to correlate logs and optional Langfuse spans. Verified requests record attempts, review time, regeneration and outcome in `verification.result`. A judge pass alone cannot measure factual accuracy.
 
 ### 3. AI quality and releases
 
-[![GitHub Actions replays recorded cases, fresh evaluation calls providers and reviewed releases update the baseline](docs/quality.png)](docs/quality.png)
+<details>
+<summary>Show the Mermaid workflow for CI, fresh evaluations and baseline changes</summary>
 
-[Automated replay](#automated-rag-regression) catches ranking, evidence and configuration changes. A fresh run tests live provider responses. [Release files](src/releases/) track model and prompt changes.
+```mermaid
+flowchart TB
+  A["Model or prompt change"] --> B["Versioned release"]
+  B --> C["GitHub Actions · push or pull request"]
+  C --> D["API tests<br/>Cache isolation and draft blocking"]
+  C --> E["Offline replay · local Qdrant<br/>Six saved questions and answers"]
+  D --> F{"Checks pass?"}
+  E -->|Ranking, numbers and citations| F
+  F -->|Yes| G([CI passes])
+  F -->|No| H["Inspect failures"]
+  B -.->|Manual| I["Fresh run · Modal and Gemini"]
+  I --> J["Review pages, answers and scores"]
+  J -->|Approved change| K["Commit baseline and rerun CI"]
+  classDef pass fill:#dff6ed,stroke:#389477,color:#143b33
+  class G pass
+```
 
-[Implementation notes](docs/ARCHITECTURE.md) · [Diagram source](web/diagrams.mjs)
+</details>
+
+[Mermaid source](docs/quality.mmd) · [Full-size PNG](docs/quality.png) · [Regression methodology](#automated-rag-regression)
+
+### Fast and Verified answers
+
+Choose a mode above the question field in the signed-in workspace. Both query endpoints accept `"mode": "fast"` (default) or `"mode": "verified"`.
+
+- **Fast** streams text immediately on a cache miss. The optional background judge can flag weak support after delivery.
+- **Verified** bypasses saved answers. The browser displays sources and animated progress while the server holds the draft. BitLens requires valid source IDs, citations for both dates on comparisons and a visual judge score of 5/5 for both faithfulness and citation precision. A rejected draft gets one revision. If the review still fails or the provider is unavailable, BitLens withholds the answer. Setting `audit: false` cannot disable this check.
+- **Limits** The generator and judge can share the same model and make the same mistake. Inspect the cited pages before relying on a result. A second draft can bring the total to four model calls before provider retries.
+
+### Measured latency
+
+| Mode | Median first answer text | Median completion | Completion range |
+| --- | ---: | ---: | ---: |
+| Fast | 2.08 s | 2.15 s | 1.08–2.39 s |
+| Verified | 6.23 s | 6.23 s | 2.87–9.39 s |
+
+[Raw timings](benchmarks/verification-results.json) cover six paired synthetic questions sent sequentially to local FastAPI over HTTP. The run alternated mode order, used live Gemini 3.5 Flash Lite, local Qdrant, a fixed catalog and recorded ColQwen2.5 vectors. Fast background auditing was off. Timing starts at the request and excludes progress messages from first text. These are local client timings, excluding Render, live encoding and browser animation.
+
+Both modes returned the expected number and correct source on all six completed pairs. One Verified answer needed a revision. The first attempt at case six hit HTTP 429 in both modes. Verified withheld the draft and Fast returned a stream error. Both were rerun after the limit cleared. The table excludes those failed attempts. Six simple questions cannot establish a hallucination rate.
+
+A separate live negative check gave the judge a fabricated **$999 million** revenue claim with a valid citation to the page showing **$846 million**. It rejected the claim. [API tests](tests/test_verification.py) separately verify that rejected drafts stay out of both JSON and streaming responses.
+
+Run `python -m benchmarks.verification_latency` with NumPy and Gemini credentials to repeat the comparison. This consumes provider quota. The script spaces pairs to reduce throttling.
 
 ### How it works
 
 1. **Index the report.** FastAPI checks the PDF hash within the department. For a new report, PDFium renders each page and ColQwen2.5 encodes it as a set of vectors. BitLens stores page images separately from the Qdrant index.
 2. **Find the evidence.** The same encoder represents the question as token vectors. Qdrant filters eligible documents, ranks their pages, and returns the strongest matches. The retriever adds nearby pages when space allows.
-3. **Answer and verify.** Gemini reads the selected images. The browser receives the source list first, then the answer. Click a citation to inspect the page. The optional evaluation runs after generation.
+3. **Answer and verify.** Gemini reads the selected images. The browser receives the source list first, then the answer. Click a citation to inspect the page. Verified mode checks the draft before releasing any answer text.
 
 ### Engineering choices
 
@@ -103,6 +217,7 @@ Bitlens/
 │   ├── vector_store.py         # Qdrant, MaxSim, binary quantization and filters
 │   ├── retriever.py            # Document diversity and neighboring pages
 │   ├── generator.py            # Gemini generation and source references
+│   ├── verification.py        # Pre-delivery review and abstention
 │   ├── judge.py                # Citation checks and visual evaluation
 │   └── cache.py                # Local LRU or Redis answer cache
 ├── web/
@@ -213,7 +328,7 @@ Each upload and query returns an `X-Trace-ID`. On Render, Neon holds revision me
 ### API and operations
 
 - The [local API reference](http://127.0.0.1:8000/docs) lists endpoints. Use a bearer token from login for workspace calls. Role headers and passwordless demo logins are disabled.
-- `POST /api/query/stream` emits newline-delimited JSON events. Handle `status`, `sources`, `delta`, then `done` or `error`. Disable reverse-proxy buffering. `POST /api/query` still returns a single JSON object.
+- `POST /api/query/stream` emits newline-delimited JSON events. Handle repeated `status` events, `sources`, `delta`, then `done` or `error`. Verified sends one result delta and includes `verification.status` in `done` (passed, abstained, unavailable or no_evidence). Disable reverse-proxy buffering. `POST /api/query` still returns a single JSON object.
 - The Dockerfile builds the frontend and serves it through FastAPI on port 7860. Use one web instance for the free deployment. Pending jobs resume after restart or wake.
 - Access is shared within a department. Before deployment, rotate legacy secrets, review existing accounts and department assignments, configure HTTPS, request limits and provider budgets, and verify access with non-sensitive reports. Keep private uploads behind trusted invitations.
 

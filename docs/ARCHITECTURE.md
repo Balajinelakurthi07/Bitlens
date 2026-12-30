@@ -12,7 +12,7 @@ The server derives access from a signed session and checks the SHA-256 of the up
 
 ## 2. Online retrieval and synthesis
 
-The API checks the query cache before encoding the question. Qdrant applies department and optional document filters before scoring. The retriever selects matches, expands adjacent context and loads the original images. The streaming endpoint sends source metadata, generated text and completion metrics as newline-delimited JSON. The optional model evaluation runs in the background.
+Fast checks the answer cache. Verified bypasses it and checks every draft. Qdrant applies department and optional document filters before scoring. The retriever selects matches, expands adjacent context and loads the original images. The streaming endpoint sends source metadata, generated text and completion metrics as newline-delimited JSON. Fast can run an audit after streaming. Verified streams progress only until a decision is available.
 
 ## 3. Module-by-Module Code Pointers
 
@@ -39,7 +39,7 @@ The API checks the query cache before encoding the question. Qdrant applies depa
 
 ## 5. Answer evaluation
 
-The evaluator checks citation bounds and asks a vision model to rate faithfulness and citation precision. It can also score correctness when given a reference answer. The score is a diagnostic. Readers can inspect the cited images themselves.
+The evaluator checks citation bounds and asks a vision model to rate faithfulness and citation precision. It can also score correctness when given a reference answer. Fast uses the score as a diagnostic. Verified requires perfect faithfulness and citation scores, with one revision allowed before abstaining. See [the policy](../src/verification.py) and [timings](../README.md#measured-latency). Readers can inspect the cited images themselves.
 
 Run offline on FinanceBench or live against Qdrant Cloud via `benchmarks/eval_llm_judge.py`.
 

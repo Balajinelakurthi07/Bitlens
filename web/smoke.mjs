@@ -5,6 +5,7 @@ try {
   for (const width of [1440, 390]) {
     const p = await b.newPage({ viewport: { width, height: 900 } });
     const errors = [];
+    let expectedMode = "fast";
     p.on("pageerror", (e) => console.error(e) || errors.push(e.message));
     p.setDefaultTimeout(6000);
     await p.goto(process.env.URL || "http://127.0.0.1:5176/");
@@ -96,7 +97,9 @@ try {
         });
       assert.equal(path, "/api/query/stream");
       assert.equal(route.request().postDataJSON().compare_to, "2025-02-01");
+      assert.equal(route.request().postDataJSON().mode, expectedMode);
       const events = [
+        { type: "status", message: "Checking claims and citations" },
         {
           type: "sources",
           pages: [
@@ -108,6 +111,10 @@ try {
         { type: "delta", text: "2]" },
         {
           type: "done",
+          verification:
+            expectedMode === "verified"
+              ? { status: "passed", attempts: 1, review_ms: 140 }
+              : undefined,
           pipeline: {
             release: "v1",
             model: "test-model",
@@ -167,6 +174,13 @@ try {
     await p.getByText("Release v1 · test-model", { exact: false }).waitFor();
     await p.getByText("Quarter.pdf · p. 8 · 2026-01-01 ↗").click();
     await p.getByAltText("Quarter.pdf page 8").waitFor();
+    if (width === 390) await p.getByText("Questions", { exact: true }).click();
+    expectedMode = "verified";
+    await p.getByRole("button", { name: "Verified", exact: true }).click();
+    await p.getByPlaceholder("Ask about your reports…").fill("Revenue again?");
+    await p.getByLabel("Send", { exact: true }).click();
+    await p.getByText("✓ Verified").waitFor();
+    await shot("verified");
     await p.getByText("Sign out").click();
     assert.deepEqual(errors, []);
     await p.close();

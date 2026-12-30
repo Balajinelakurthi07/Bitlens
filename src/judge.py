@@ -92,10 +92,15 @@ class VLMJudge:
         )
 
         parsed = self._parse_judge_json(response.text or "{}")
-        faithfulness = int(parsed.get("visual_faithfulness", 1))
-        citation_prec = int(parsed.get("citation_precision", 1))
-        raw_corr = parsed.get("answer_correctness")
-        correctness = int(raw_corr) if raw_corr is not None else None
+        def score(field):
+            value = parsed[field]
+            if type(value) is not int or not 1 <= value <= 5:
+                raise ValueError("Invalid judge score")
+            return value
+
+        faithfulness = score("visual_faithfulness")
+        citation_prec = score("citation_precision")
+        correctness = score("answer_correctness") if parsed.get("answer_correctness") is not None else None
 
         scores = [faithfulness, citation_prec] + ([correctness] if correctness is not None else [])
         overall = round(sum(scores) / len(scores), 2)

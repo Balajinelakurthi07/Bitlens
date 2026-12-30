@@ -97,6 +97,7 @@ type Turn = {
     top_k: number;
   };
   audit?: string;
+  verification?: { status: string; attempts: number; review_ms: number };
 };
 export function Workspace({
   demo,
@@ -121,6 +122,7 @@ export function Workspace({
   const abort = useRef<AbortController | null>(null),
     bottom = useRef<HTMLDivElement>(null);
   const [history, setHistory] = useState<Doc[]>([]);
+  const [mode, setMode] = useState<"fast" | "verified">("fast");
   const [compare, setCompare] = useState("");
   const [asOf, setAsOf] = useState("");
   const requestId = useRef(0);
@@ -289,13 +291,17 @@ export function Workspace({
         turn.info =
           "Prewritten answer · Source · Tesla’s Q3 financial summary, page 4.";
       } else {
+        let pending = "";
         for await (const ev of stream(
           q,
           scope,
           control.signal,
           asOf,
           compare,
+          mode,
         )) {
+          if (ev.type === "status" && mode === "verified")
+            set(ev.message + "…");
           if (ev.type === "sources") {
             turn.pages = ev.pages;
             if (ev.pages.length) {
@@ -310,10 +316,19 @@ export function Workspace({
           }
           if (ev.type === "delta") {
             set(ev.cached ? "Replaying cached answer…" : "Writing answer…");
-            writer.push(ev.text);
+            if (mode === "verified") {
+              pending += ev.text;
+              set("Displaying result…");
+            } else writer.push(ev.text);
           }
           if (ev.type === "done") {
+            if (mode === "verified") {
+              if (!ev.verification)
+                throw Error("Verification unavailable. Please retry.");
+              turn.text = pending;
+            }
             turn.pipeline = ev.pipeline;
+            turn.verification = ev.verification;
             await writer.finish();
             if (control.signal.aborted) return;
             turn.info = ev.cached
@@ -425,6 +440,17 @@ export function Workspace({
               <div className="inline">
                 <Orb tone="aurora" />
                 BitLens
+                {t.verification && (
+                  <small className={"verdict " + t.verification.status}>
+                    {t.verification.status === "passed"
+                      ? "✓ Verified"
+                      : t.verification.status === "unavailable"
+                        ? "Review unavailable"
+                        : t.verification.status === "no_evidence"
+                          ? "No evidence"
+                          : "Answer withheld"}
+                  </small>
+                )}
               </div>
               <Markdown
                 remarkPlugins={[gfm]}
@@ -481,6 +507,12 @@ export function Workspace({
                 <details>
                   <summary>Behind this answer</summary>
                   <p>{t.info}</p>
+                  {t.verification && (
+                    <p>
+                      Verified mode · {t.verification.review_ms} ms review ·{" "}
+                      {t.verification.attempts} drafts
+                    </p>
+                  )}
                   {t.pipeline && (
                     <p style={{ overflowWrap: "anywhere" }}>
                       Release {t.pipeline.release} ·{" "}
@@ -503,7 +535,14 @@ export function Workspace({
               )}
             </article>
           ))}
-          {status && <p role="status">{status}</p>}
+          {status && (
+            <p
+              role="status"
+              className={mode === "verified" ? "reviewProgress" : ""}
+            >
+              <span key={status}>{status}</span>
+            </p>
+          )}
           {error && <p role="alert">{error}</p>}
           <div ref={bottom} />
         </div>
@@ -525,38 +564,58 @@ export function Workspace({
             </button>
           </div>
         ) : (
-          <form
-            className={"composer " + (status ? "active" : "")}
-            onSubmit={(e) => {
-              e.preventDefault();
-              ask(input);
-            }}
-          >
-            <input
-              value={input}
-              onChange={(e) => type(e.target.value)}
-              placeholder="Ask about your reports…"
-              maxLength={4000}
-            />
-            {status ? (
-              <button
-                key="stop"
-                type="button"
-                aria-label="Stop"
-                onClick={() => {
-                  abort.current?.abort();
-                  set("");
-                  warn("Generation stopped.");
-                }}
-              >
-                <Square />
-              </button>
-            ) : (
-              <button aria-label="Send" disabled={!input.trim()}>
-                <ArrowUp />
-              </button>
-            )}
-          </form>
+          <>
+            <div className="modeChoice" role="group" aria-label="Answer mode">
+              {(["fast", "verified"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  disabled={!!status}
+                  aria-pressed={mode === m}
+                  onClick={() => setMode(m)}
+                >
+                  {m === "fast" ? "Fast" : "Verified"}
+                </button>
+              ))}
+              <small>
+                {mode === "fast"
+                  ? "Stream as written"
+                  : "Check before showing · slower"}
+              </small>
+            </div>
+            <form
+              className={"composer " + (status ? "active" : "")}
+              onSubmit={(e) => {
+                e.preventDefault();
+                ask(input);
+              }}
+            >
+              <input
+                value={input}
+                onChange={(e) => type(e.target.value)}
+                placeholder="Ask about your reports…"
+                maxLength={4000}
+              />
+              {status ? (
+                <button
+                  key="stop"
+                  type="button"
+                  aria-label="Stop"
+                  onClick={() => {
+                    abort.current?.abort();
+                    set("");
+                    warn("Generation stopped.");
+                  }}
+                >
+                  <Square />
+                </button>
+              ) : (
+                <button aria-label="Send" disabled={!input.trim()}>
+                  <ArrowUp />
+                </button>
+              )}
+            </form>
+          </>
         )}
       </section>
       <section className="viewer">

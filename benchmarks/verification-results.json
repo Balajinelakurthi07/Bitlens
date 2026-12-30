@@ -1,0 +1,165 @@
+[
+  {
+    "case": 1,
+    "mode": "fast",
+    "first_ms": 2390,
+    "total_ms": 2392,
+    "model": "gemini-3.5-flash-lite",
+    "verification": null,
+    "number": 1,
+    "citation": 1
+  },
+  {
+    "case": 1,
+    "mode": "verified",
+    "first_ms": 5509,
+    "total_ms": 5509,
+    "model": "gemini-3.5-flash-lite",
+    "verification": {
+      "status": "passed",
+      "attempts": 1,
+      "review_ms": 2755
+    },
+    "number": 1,
+    "citation": 1
+  },
+  {
+    "case": 2,
+    "mode": "verified",
+    "first_ms": 8399,
+    "total_ms": 8399,
+    "model": "gemini-3.5-flash-lite",
+    "verification": {
+      "status": "passed",
+      "attempts": 1,
+      "review_ms": 6764
+    },
+    "number": 1,
+    "citation": 1
+  },
+  {
+    "case": 2,
+    "mode": "fast",
+    "first_ms": 2039,
+    "total_ms": 2169,
+    "model": "gemini-3.5-flash-lite",
+    "verification": null,
+    "number": 1,
+    "citation": 1
+  },
+  {
+    "case": 3,
+    "mode": "fast",
+    "first_ms": 2186,
+    "total_ms": 2357,
+    "model": "gemini-3.5-flash-lite",
+    "verification": null,
+    "number": 1,
+    "citation": 1
+  },
+  {
+    "case": 3,
+    "mode": "verified",
+    "first_ms": 6224,
+    "total_ms": 6224,
+    "model": "gemini-3.5-flash-lite",
+    "verification": {
+      "status": "passed",
+      "attempts": 1,
+      "review_ms": 2562
+    },
+    "number": 1,
+    "citation": 1
+  },
+  {
+    "case": 4,
+    "mode": "verified",
+    "first_ms": 2867,
+    "total_ms": 2868,
+    "model": "gemini-3.5-flash-lite",
+    "verification": {
+      "status": "passed",
+      "attempts": 1,
+      "review_ms": 1093
+    },
+    "number": 1,
+    "citation": 1
+  },
+  {
+    "case": 4,
+    "mode": "fast",
+    "first_ms": 1526,
+    "total_ms": 1568,
+    "model": "gemini-3.5-flash-lite",
+    "verification": null,
+    "number": 1,
+    "citation": 1
+  },
+  {
+    "case": 5,
+    "mode": "fast",
+    "first_ms": 2117,
+    "total_ms": 2121,
+    "model": "gemini-3.5-flash-lite",
+    "verification": null,
+    "number": 1,
+    "citation": 1
+  },
+  {
+    "case": 5,
+    "mode": "verified",
+    "first_ms": 9388,
+    "total_ms": 9388,
+    "model": "gemini-3.5-flash-lite",
+    "verification": {
+      "status": "passed",
+      "attempts": 2,
+      "review_ms": 3244
+    },
+    "number": 1,
+    "citation": 1
+  },
+  {
+    "case": 6,
+    "mode": "verified",
+    "first_ms": 4622,
+    "total_ms": 4623,
+    "model": "gemini-3.5-flash-lite",
+    "verification": {
+      "status": "unavailable",
+      "attempts": 1,
+      "review_ms": 3779
+    },
+    "number": 0,
+    "citation": 0
+  },
+  {
+    "case": 6,
+    "mode": "fast",
+    "error": "HTTP 429"
+  },
+  {
+    "case": 6,
+    "mode": "verified",
+    "first_ms": 6239,
+    "total_ms": 6239,
+    "model": "gemini-3.5-flash-lite",
+    "verification": {
+      "status": "passed",
+      "attempts": 1,
+      "review_ms": 5249
+    },
+    "number": 1,
+    "citation": 1
+  },
+  {
+    "case": 6,
+    "mode": "fast",
+    "first_ms": 1076,
+    "total_ms": 1080,
+    "model": "gemini-3.5-flash-lite",
+    "verification": null,
+    "number": 1,
+    "citation": 1
+  }
+]

@@ -49,10 +49,12 @@ export async function* stream(
   signal: AbortSignal,
   asOf: string,
   compare: string,
+  mode: "fast" | "verified",
 ) {
   const response = await request("query/stream", {
     ...post({
       query,
+      mode,
       compare_to: compare || null,
       as_of: asOf || null,
       doc_id: doc_id || null,

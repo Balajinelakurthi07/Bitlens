@@ -1,0 +1,32 @@
+sequenceDiagram
+    participant UI as React
+    participant API as FastAPI
+    participant AI as Gemini
+    participant T as Logs / Langfuse
+    UI->>API: Ask a question
+    API->>T: Start trace · access and revisions
+    API-->>UI: X-Trace-ID and progress
+    API->>T: Cache and retrieval spans
+    alt Fast · answer hit
+        API-->>UI: Cached answer and sources
+    else No matching pages
+        API-->>UI: No evidence · skip generation
+    else Fast · new answer
+        API->>AI: Question and source images
+        AI-->>API: Text chunks
+        API-->>UI: Stream answer and finish
+        opt Background audit
+            API->>AI: Review delivered answer
+            AI-->>API: Score available by audit ID
+        end
+    else Verified · fresh review
+        loop Up to two drafts
+            API-->>UI: Progress only
+            API->>AI: Generate private draft
+            API->>API: Check source IDs and dates
+            API->>AI: Review valid draft against images
+            AI-->>API: Grounding and citation scores
+        end
+        API-->>UI: Approved answer or safe message
+    end
+    API->>T: Record timing and outcome
