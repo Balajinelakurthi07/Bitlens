@@ -6,7 +6,7 @@ import logging
 import re
 from typing import Any, Dict, List, Optional
 from PIL import Image
-from google import genai
+from src import gemini
 from google.genai import types
 from src.config import settings
 
@@ -43,7 +43,7 @@ class VLMJudge:
         key = settings.gemini_key
         if key:
             try:
-                self.client = genai.Client(api_key=key)
+                self.client = gemini.client(key)
             except Exception as exc:
                 logger.warning(f"Failed to initialize VLMJudge client: {exc}")
 
@@ -99,7 +99,7 @@ class VLMJudge:
             prompt_parts.append(f"Ground-Truth Reference Answer:\n{reference_answer}")
         contents.append("\n\n".join(prompt_parts))
 
-        response = self.client.models.generate_content(
+        response = gemini.retry(self.client.models.generate_content,
             model=self.model_name,
             contents=contents,
             config=types.GenerateContentConfig(

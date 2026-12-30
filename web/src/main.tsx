@@ -141,6 +141,7 @@ function App() {
             {live ? (
               <button
                 onClick={() => {
+                  sessionStorage.removeItem("bitlens-upload");
                   sessionStorage.removeItem("token");
                   location.hash = "";
                 }}

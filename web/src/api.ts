@@ -25,10 +25,13 @@ export async function request(path: string, options: RequestInit = {}) {
   });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    throw new Error(
-      typeof data.detail === "string"
-        ? data.detail
-        : "Request failed (" + res.status + "). Please try again.",
+    throw Object.assign(
+      new Error(
+        typeof data.detail === "string"
+          ? data.detail
+          : "Request failed (" + res.status + "). Please try again.",
+      ),
+      { status: res.status },
     );
   }
   return res;

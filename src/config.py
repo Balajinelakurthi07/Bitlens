@@ -84,5 +84,7 @@ class Settings(BaseSettings):
 
 settings = Settings()
 
+if os.getenv("RENDER") == "true" and not os.getenv("SECRET_KEY"):
+    raise ValueError("Set a persistent SECRET_KEY in Render before starting BitLens.")
 if len(settings.SECRET_KEY) < 32 or settings.SECRET_KEY == "bitlens-orbital-telemetry-secret-key":
     raise ValueError("Use a new random SECRET_KEY of at least 32 characters.")

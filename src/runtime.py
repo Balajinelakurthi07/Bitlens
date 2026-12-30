@@ -12,6 +12,7 @@ from src.config import settings
 REDIS_URL = os.getenv("REDIS_URL")
 REGISTRY = os.getenv("REGISTRY_DATABASE_URL")
 QUEUED = os.getenv("INGEST_QUEUE") == "rq"
+DURABLE = bool(REGISTRY and not QUEUED and os.getenv("INGEST_QUEUE") in (None, "", "postgres"))
 if QUEUED and not (REDIS_URL and REGISTRY and settings.QDRANT_URL):
     raise RuntimeError("RQ requires Redis, a registry and shared Qdrant. Share page storage too.")
 

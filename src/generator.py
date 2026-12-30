@@ -3,7 +3,7 @@ import re
 import logging
 from typing import List, Dict, Any, Optional
 from PIL import Image
-from google import genai
+from src import gemini
 from google.genai import types
 from src.config import settings
 
@@ -39,7 +39,7 @@ class MultimodalGenerator:
         key = settings.gemini_key
         if key:
             try:
-                self.client = genai.Client(api_key=key)
+                self.client = gemini.client(key)
                 logger.info(f"Gemini client initialized with model '{self.model_name}'")
             except Exception as e:
                 logger.warning(f"Failed to initialize Gemini client: {e}")
@@ -71,9 +71,9 @@ class MultimodalGenerator:
         models_to_try.append("gemini-2.5-flash-lite")
 
         last_error = None
-        for m in models_to_try:
+        for m in dict.fromkeys(models_to_try):
             try:
-                response = self.client.models.generate_content(
+                response = gemini.retry(self.client.models.generate_content,
                     model=m,
                     contents=contents,
                     config=types.GenerateContentConfig(
@@ -104,7 +104,9 @@ class MultimodalGenerator:
                     "finish_reason": finish_reason,
                 }
             except Exception as e:
-                logger.warning(f"Gemini call failed with model '{m}': {e}. Trying fallback...")
+                if getattr(e, "code", None) != 404:
+                    raise
+                logger.warning("Model %s unavailable, trying fallback", m)
                 last_error = e
 
         raise RuntimeError(f"All Gemini generation attempts failed: {last_error}")
@@ -150,7 +152,7 @@ class MultimodalGenerator:
             emitted = False
             complete = False
             try:
-                for chunk in self.client.models.generate_content_stream(
+                for chunk in gemini.retry(self.client.models.generate_content_stream, stream=True,
                     model=model, contents=contents, config=config
                 ):
                     if metrics is not None:
@@ -166,8 +168,8 @@ class MultimodalGenerator:
                     return
                 if emitted:
                     raise RuntimeError("Incomplete generation")
-            except Exception:
-                if emitted:
+            except Exception as exc:
+                if emitted or getattr(exc, "code", None) != 404:
                     raise
                 logger.warning("Stream unavailable for %s", model)
         raise RuntimeError("No streaming model available")

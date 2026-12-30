@@ -115,6 +115,7 @@ export function Workspace({
   const [compare, setCompare] = useState("");
   const [asOf, setAsOf] = useState("");
   const requestId = useRef(0);
+  const poll = useRef(0);
   async function refresh(date = "", id = "") {
     const current = ++requestId.current;
     const data = await (
@@ -138,13 +139,21 @@ export function Workspace({
         .then(({ user }) =>
           identify(user.full_name + " · " + user.department_id),
         )
-        .catch(() => {
+        .catch((error) => {
+          if (error.status !== 401)
+            return warn("Could not verify your session. Please refresh.");
+          sessionStorage.removeItem("bitlens-upload");
           sessionStorage.removeItem("token");
           location.hash = "";
         });
       refresh().catch((e) => warn(String(e)));
+      const pending = sessionStorage.getItem("bitlens-upload");
+      if (pending) void followUpload(pending);
     }
-    return () => abort.current?.abort();
+    return () => {
+      poll.current++;
+      abort.current?.abort();
+    };
   }, []);
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "nearest" });
@@ -174,26 +183,59 @@ export function Workspace({
       const start = await (
         await request("upload", { method: "POST", body: data })
       ).json();
-      let current = start;
+      sessionStorage.setItem("bitlens-upload", start.job_id);
+      progress(start);
+      await followUpload(start.job_id, start.joined);
+    } catch (e) {
+      progress(null);
+      warn(String(e));
+    }
+  }
+  async function followUpload(id: string, joined = false) {
+    const generation = ++poll.current;
+    let failures = 0;
+    try {
       for (let i = 0; i < 1200; i++) {
-        if (current.stage === "failed")
+        if (generation !== poll.current) return;
+        let response: Response;
+        try {
+          response = await request("jobs/" + encodeURIComponent(id));
+          failures = 0;
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            "status" in error &&
+            (error.status === 401 || error.status === 404)
+          ) {
+            sessionStorage.removeItem("bitlens-upload");
+            throw error;
+          }
+          if (++failures >= 5) throw error;
+          await wait(1000 * failures);
+          continue;
+        }
+        const current = await response.json();
+        if (generation !== poll.current) return;
+        if (current.stage === "failed") {
+          sessionStorage.removeItem("bitlens-upload");
           throw Error(current.message || "Indexing failed.");
+        }
         if (current.stage === "ready") {
+          sessionStorage.removeItem("bitlens-upload");
           await refresh(current.valid_from || "", current.doc_id);
           update([]);
           size(100);
-          progress({
-            ...current,
-            duplicate: current.duplicate || start.joined,
-          });
+          progress({ ...current, duplicate: current.duplicate || joined });
           return;
         }
         progress(current);
-        await wait(i < 10 ? 450 : 800);
-        current = await (await request("jobs/" + start.job_id)).json();
+        await wait(i < 10 ? 750 : 2500);
       }
-      throw Error("Indexing is taking longer than expected. Refresh later.");
+      throw Error(
+        "Indexing is taking longer than expected. Refresh to resume.",
+      );
     } catch (e) {
+      if (generation !== poll.current) return;
       progress(null);
       warn(String(e));
     }

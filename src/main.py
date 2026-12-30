@@ -1,5 +1,7 @@
 """BitLens FastAPI Application: Auth, Strict RBAC Multi-Tenancy, Query Cache, Async Ingestion & Visual RAG."""
 
+from contextlib import asynccontextmanager
+from starlette.concurrency import run_in_threadpool
 import base64
 import hashlib
 import hmac
@@ -12,7 +14,7 @@ import time
 import uuid
 from collections import OrderedDict
 from src.versions import day, timeline
-from src import runtime, workflow
+from src import runtime, workflow, durable
 from src.telemetry import TraceMiddleware, span, current as trace_context
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -50,7 +52,24 @@ ROLE_TITLES: Dict[str, str] = {
 }
 VALID_DEPARTMENTS = ("finance", "legal", "executive")
 
+
+@asynccontextmanager
+async def lifespan(app):
+    if not runtime.DURABLE:
+        yield
+        return
+    stop, worker = await run_in_threadpool(durable.start, _run_ingestion_job)
+    app.state.ingest_worker = worker
+    try:
+        yield
+    finally:
+        stop.set()
+        durable.wake.set()
+        await run_in_threadpool(worker.join, 5)
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="BitLens Visual Document Intelligence",
     description="OCR-Free Multimodal Late Interaction RAG with RBAC Multi-Tenancy and 1-Bit Binary Quantization.",
     version="2.1.0",
@@ -263,6 +282,8 @@ _active_uploads: Dict[tuple[str, str], str] = {}
 
 
 def _set_job(job_id: str, **updates: Any) -> None:
+    if runtime.DURABLE:
+        return durable.update(job_id, updates)
     if runtime.REDIS_URL:
         return runtime.update("job", job_id, dict(job_id=job_id, **updates))
     with _jobs_lock:
@@ -272,6 +293,8 @@ def _set_job(job_id: str, **updates: Any) -> None:
 
 
 def _get_job(job_id: str) -> Optional[Dict[str, Any]]:
+    if runtime.DURABLE:
+        return durable.lookup(job_id)
     if runtime.REDIS_URL:
         return runtime.lookup("job", job_id)
     with _jobs_lock:
@@ -381,6 +404,8 @@ def _run_ingestion_job(*args):
                 _index_pdf(*args)
                 info["stage"] = (_get_job(job_id) or {}).get("stage")
         except Exception:
+            if runtime.DURABLE:
+                raise
             _set_job(job_id, stage="failed", message="Indexing unavailable. Retry upload.")
             logger.exception("Writer failed")
             if runtime.QUEUED:
@@ -485,7 +510,9 @@ def _index_pdf(
         runtime.publish(dict(doc_id=doc_id, department_id=department_id, series_id=series_id,
                              valid_from=valid_from, doc_name=doc_name, total_pages=total_pages))
 
-        query_cache.clear()
+        # A changed catalog already produces a new snapshot cache key.
+        if not runtime.DURABLE:
+            query_cache.clear()
 
         elapsed_s = round(time.perf_counter() - t0, 2)
         _set_job(
@@ -524,7 +551,11 @@ async def serve_index():
 
 @app.get("/api/health")
 async def health_check():
-    return {"status": "ok"}
+    if runtime.DURABLE:
+        if not app.state.ingest_worker.is_alive():
+            raise HTTPException(503, "Ingestion worker stopped")
+        return {"status": "ok", "ingestion": "postgres"}
+    return {"status": "ok", "ingestion": "rq" if runtime.QUEUED else "background"}
 
 
 @app.get("/api/cache/stats")
@@ -668,6 +699,19 @@ async def upload_pdf(
     if series_id and not valid_from:
         raise HTTPException(422, "Choose an effective date for the revision.")
     start = day(valid_from)
+    if runtime.DURABLE:
+        doc = str(uuid.uuid5(uuid.NAMESPACE_URL, f"bitlens:{dept}:{digest}"))
+        status = dict(job_id=str(uuid.uuid4()), doc_id=doc, doc_name=filename, department_id=dept,
+                      series_id=series_id or doc, valid_from=start, stage="checking", total_pages=0,
+                      completed_pages=0, elapsed_s=0.0, message="Queued for duplicate check")
+        try:
+            return await run_in_threadpool(durable.submit, status, pdf_bytes, digest,
+                                           bool(series_id), trace_context.get())
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except OverflowError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
     key = (dept, digest)
     with _jobs_lock:
         running = _active_uploads.get(key)
@@ -691,7 +735,6 @@ async def upload_pdf(
 
     args = (job_id, doc_id, filename, dept, pdf_bytes, digest, series_id or doc_id, start, bool(series_id))
     if runtime.QUEUED:
-        from starlette.concurrency import run_in_threadpool
         try:
             await run_in_threadpool(runtime.enqueue, args + (trace_context.get(),))
         except Exception as exc:
@@ -702,7 +745,12 @@ async def upload_pdf(
 
 
 @app.get("/api/jobs/{job_id}")
-async def get_job_status(request: Request, job_id: str):
+def get_job_status(request: Request, job_id: str):
+    if runtime.DURABLE:
+        try:
+            job_id = str(uuid.UUID(job_id))
+        except ValueError:
+            raise HTTPException(404, "Unknown job.")
     _, allowed, _ = _resolve_auth_context(request)
     job = _get_job(job_id)
     if job is None or job.get("department_id") not in allowed:
