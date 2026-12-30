@@ -1,7 +1,7 @@
 flowchart TB
   UI["React + TypeScript · As of / Compare dates"] --> API["FastAPI · Auth and department access"]
-  API -->|Upload PDF| Q["Redis + RQ · JSON queue"]
-  Q --> W["Ingestion worker · SHA-256 deduplication"]
+  API -->|Upload PDF| Q["Neon · durable upload queue"]
+  Q --> W["Render worker thread · SHA-256 deduplication"]
   W -->|Lock hash and series| PG[("PostgreSQL · revision registry")]
   W --> PDF["Render PDF pages"]
   PDF --> R2[("R2 / shared page storage")]

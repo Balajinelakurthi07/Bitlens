@@ -8,7 +8,7 @@ The diagram covers access control, ingestion, storage, retrieval, evaluation and
 
 ## 1. Offline indexing
 
-The server derives access from a signed session and checks the SHA-256 of the upload within the selected department. New pages are rendered, saved and encoded. Qdrant holds the multivectors and document metadata. PostgreSQL can persist user accounts. A completed upload invalidates the query cache.
+The server derives access from a signed session and checks the SHA-256 of the upload within the selected department. New pages are rendered, saved and encoded. Qdrant holds the multivectors and document metadata. Neon holds accounts, the revision registry and pending upload bytes. Publishing a revision changes the eligible catalog fingerprint used for cache lookups.
 
 ## 2. Online retrieval and synthesis
 
@@ -18,8 +18,9 @@ The API checks the query cache before encoding the question. Qdrant applies depa
 
 | Module | Responsibility | Key Implementation Details |
 | --- | --- | --- |
-| `src/main.py` | FastAPI app & RBAC | Enforces signed department permissions (`finance`, `legal`, `executive`), serves the Vite build, handles non-blocking `202 Accepted` PDF uploads with `BackgroundTasks`, exposes `GET /api/jobs/{job_id}`, `GET /api/documents`, `POST /api/query`, `POST /api/query/stream`, and `GET /api/pages/{doc_id}/{page_num}`. |
-| `src/cache.py` | Thread-safe query cache | `QueryCache` (LRU + 1-hour TTL) keyed by `(role, department_id, doc_id, normalized_query)` with `threading.RLock`, `stats()`, and automatic invalidation on new document indexing. |
+| `src/main.py` | FastAPI app & RBAC | Enforces signed department permissions (`finance`, `legal`, `executive`), serves the Vite build, handles non-blocking `202 Accepted` PDF uploads using a PostgreSQL queue on Render, exposes `GET /api/jobs/{job_id}`, `GET /api/documents`, `POST /api/query`, `POST /api/query/stream`, and `GET /api/pages/{doc_id}/{page_num}`. |
+| `src/durable.py` | Upload recovery | Commits the job before the 202 response. One session lock serializes drains. A replacement worker can reclaim an interrupted job. |
+| `src/cache.py` | Answer cache | Redis on Render. The local fallback uses `QueryCache` (LRU + 1-hour TTL) keyed by `(role, department_id, doc_id, normalized_query)` with `threading.RLock`, `stats()`, and automatic invalidation on new document indexing. |
 | `src/modal_encoder.py` | Serverless GPU inference | Runs `vidore/colqwen2.5-v0.2` on `["L4", "A10G", "L40S", "T4"]` with `enable_memory_snapshot=True`, persistent Hugging Face volume cache, `bfloat16`/`float16` precision, and `attention_mask` padding stripping. |
 | `src/encoder.py` | Encoder client & fallback | Serializes `PIL.Image` pages into JPEG bytes in `24`-page RPC chunks (`batch_size=8`) and automatically falls back to local Apple Silicon `MPS` or `CPU` if Modal is unreachable. |
 | `src/vector_store.py` | Multi-vector DB & quantization | Configures Qdrant with `MultiVectorComparator.MAX_SIM`, `hnsw_config(m=0)`, `on_disk=True` (`FP32`), `BinaryQuantization(always_ram=True)`, `UUID5` idempotent upserts, and pre-filtered `department_id` ACLs. |

@@ -2,7 +2,7 @@
 
 **Ask the report. See the source.** Search financial charts, tables and footnotes as page images, then check the answer against the original PDF.
 
-[Try the live demo](https://bitlens.onrender.com/#demo) · [Watch in 1080p with sound](https://github.com/Balajinelakurthi07/Bitlens/raw/refs/heads/main/docs/media/BitLens-X-1080p.mp4) · [Architecture](#architecture) · [Project structure](#project-structure) · [Benchmarks](#retrieval-results) · [Paper and BibTeX](#references--citations)
+[Try the live demo](https://bitlens.onrender.com/#demo) · [Watch in 1080p with sound](https://github.com/Balajinelakurthi07/Bitlens/raw/refs/heads/main/docs/media/BitLens-X-1080p.mp4) · [Architecture](#architecture) · [Project structure](#project-structure) · [Benchmarks](#retrieval-results) · [Live checks](#live-deployment-checks) · [Paper and BibTeX](#references--citations)
 
 [![29-second recording of BitLens answering a Tesla question and opening the cited page](docs/media/bitlens-walkthrough.gif)](https://github.com/Balajinelakurthi07/Bitlens/raw/refs/heads/main/docs/media/BitLens-X-1080p.mp4)
 
@@ -51,12 +51,36 @@ NDCG@5 measures ranking quality. These are recorded experiments from the [benchm
 
 [Evaluation scripts and saved results](benchmarks/) · [Detailed architecture](docs/ARCHITECTURE.md)
 
+## Live deployment checks
+
+I tested the [signed-in Render deployment](https://bitlens.onrender.com/) running [6b2396d](https://github.com/Balajinelakurthi07/Bitlens/commit/6b2396d) against four authorized finance reports. I asked which company appeared on the Q3 2026 conference report cover, then repeated the same question with the same scope. Both answers identified Samsung Electronics and linked to page 1.
+
+| Live check | Observed result |
+| --- | --- |
+| Session across a code deployment | Reloaded the same signed-in tab and queried all four reports without signing in again. |
+| First request, cache miss | 30.10 s to first token. Retrieval took 28.81 s, including 27.46 s for query encoding and 376 ms for Qdrant search. |
+| Generation and evaluation | Gemini streamed for 1.38 s. The separate judge completed in 6.31 s. The server recorded zero out-of-range citations. |
+| Identical request, Redis hit | 4.49 ms cache lookup and **30.49 ms total server time**. No new embedding or Gemini call. |
+| Repeat upload of the same 16-page PDF | HTTP 202 in 490 ms. Neon recorded one attempt, duplicate status and 703 ms from job creation to completion. The PDF payload was cleared and the registry count stayed at four. |
+
+These are individual observations. The uncached server span was 39.97 s including the background judge. It measures a different interval from time to first token. The largest measured delay was encoding. A citation within bounds does not establish factual accuracy.
+
+**Local failure tests** · [42 tests passed with disposable PostgreSQL](tests/test_resilience.py). A subprocess exited immediately after claiming a PDF. On startup the next worker recovered it, completed attempt two and released the PDF bytes. A loopback server returned two HTTP 503s to the Google SDK followed by a successful third request. A separate test checked that a stream stops on failure after output begins. No production outage was induced.
+
+**Free-tier trade-off** · Neon persists accepted jobs across web restarts. The worker shares the Render process and pauses while it sleeps. Redis cache entries can disappear on restart. [Deployment instructions and limitations](docs/OPERATIONS.md)
+
 ## Project structure
 
 ```text
 Bitlens/
 ├── src/
 │   ├── main.py                 # FastAPI, sessions, upload jobs and streaming
+│   ├── durable.py              # PostgreSQL upload queue and worker recovery
+│   ├── gemini.py               # Bounded retries for model requests
+│   ├── runtime.py              # Shared services, registry and optional RQ
+│   ├── telemetry.py            # Request correlation and Langfuse spans
+│   ├── versions.py             # Effective dates and snapshot keys
+│   ├── workflow.py             # LangGraph comparison workflow
 │   ├── config.py               # Model and service configuration
 │   ├── pdf_processor.py        # PDFium rendering and JPEG preparation
 │   ├── storage.py              # R2, S3-compatible or local page storage
@@ -120,7 +144,7 @@ Create a private `.env` using [.env.example](.env.example) as a reference. Omit 
 | Setting | Purpose |
 | --- | --- |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Use a vision model available to your account for answers and evaluation. |
-| `SECRET_KEY` | Set a long random signing secret. Without one, sessions expire on restart. |
+| `SECRET_KEY` | Generate once and retain across deploys. Required on Render. Local sessions use a temporary key if omitted. |
 | `SIGNUP_INVITE`, `SIGNUP_DEPARTMENT` | Set a separate private code to enable registration for one department. The default department is finance. Unset the code to close registration. |
 | `DATABASE_URL` | PostgreSQL for durable accounts. Without it accounts live in memory. |
 | `QDRANT_URL`, `QDRANT_API_KEY` | Remote index. Omit for embedded development storage. |
@@ -143,7 +167,7 @@ Open [BitLens](http://127.0.0.1:8000), select **Sign in → Have an invitation?*
 
 The upload panel tracks transfer, duplicate checks, rendering, page storage, encoding and indexing. BitLens compares the SHA-256 of the original PDF bytes within the selected department. Renaming a file preserves its identity. Modified files receive a new ID.
 
-A repeat upload opens the existing report. Simultaneous uploads share an in-process job in the single-worker deployment. Failed batches stay out of search until a retry completes. Older records need a verified PDF hash before duplicate detection can match them.
+A repeat upload opens the existing report. Concurrent identical submissions with matching version details share a pending job in PostgreSQL mode. Failed batches stay out of search until a retry completes. Older records need a verified PDF hash before duplicate detection can match them.
 
 ### Effective dates and version history
 
@@ -168,7 +192,7 @@ The design follows [Kimball's effective intervals](https://www.kimballgroup.com/
 
 Open **Compare dates** in the signed-in workspace to ask about two snapshots. LangGraph runs both retrievals, retries missing evidence once when possible and requires pages from both dates before generation. Choose a single report to follow the same policy across revisions.
 
-Each upload and query returns an `X-Trace-ID`. Optional shared services include PostgreSQL for revision metadata, Redis for caching and quotas, RQ for ingestion and Langfuse for tracing. The default setup still runs in one process.
+Each upload and query returns an `X-Trace-ID`. On Render, Neon holds revision metadata and the durable ingestion queue. Redis handles caches, audit state and quotas. A single worker thread runs inside the free web service. RQ remains an optional separate deployment. Langfuse correlates upload, retrieval, generation and evaluation spans.
 
 [Deployment, migration, test evidence and limitations](docs/OPERATIONS.md) · [Mermaid diagram source](docs/bitlens.mmd)
 
@@ -176,7 +200,7 @@ Each upload and query returns an `X-Trace-ID`. Optional shared services include 
 
 - The [local API reference](http://127.0.0.1:8000/docs) lists endpoints. Use a bearer token from login for workspace calls. Role headers and passwordless demo logins are disabled.
 - `POST /api/query/stream` emits newline-delimited JSON events. Handle `status`, `sources`, `delta`, then `done` or `error`. Disable reverse-proxy buffering. `POST /api/query` still returns a single JSON object.
-- The Dockerfile builds the frontend and serves it through FastAPI on port 7860. Run one worker while cache, jobs and evaluation state live in memory.
+- The Dockerfile builds the frontend and serves it through FastAPI on port 7860. Use one web instance for the free deployment. Pending jobs resume after restart or wake.
 - Access is shared within a department. Before deployment, rotate legacy secrets, review existing accounts and department assignments, configure HTTPS, request limits and provider budgets, and verify access with non-sensitive reports. Keep private uploads behind trusted invitations.
 
 ### Checks

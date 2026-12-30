@@ -4,12 +4,21 @@
 
 For local development leave the shared runtime settings unset. One FastAPI process uses an in-memory cache, background tasks and published Qdrant payloads. The guided demo stays independent of the authenticated pipeline.
 
-To enable shared services, install requirements-prod.txt and configure the API and worker with the same environment. Use a private, dedicated Redis instance with persistence and no eviction, a PostgreSQL session connection, shared Qdrant, shared R2 or a shared page directory, and the same model settings. Set a persistent SECRET_KEY and DATABASE_URL for accounts. Keep one set of services per deployment.
+### Free Render deployment
+
+Install requirements-prod.txt. Set SECRET_KEY once in Render using Generate and preserve it across deploys. Changing this value invalidates existing sessions. Render startup refuses an absent key. Use Redis for the cache, audit state and limits. The upload queue uses a direct PostgreSQL session connection, shared Qdrant and shared R2 or a shared page directory. Set a persistent SECRET_KEY and DATABASE_URL for accounts. Keep one set of services per deployment.
 
 1. Stop old writers. Back up the Qdrant collection, registry and pages. Set REGISTRY_DATABASE_URL to a direct PostgreSQL URL. Session advisory locks require session affinity. Do not use a transaction pooler.
 2. Run `python -m src.runtime` to create the table and import published metadata. Compare the resulting document counts by department with the original collection before enabling traffic. Repeat after interrupted publication with writers paused. Investigate conflicts before resuming.
-3. Set REDIS_URL and INGEST_QUEUE=rq on both services. Start the worker from the repository root with the command below. Export REDIS_URL into the shell before starting RQ.
-4. Start the API using the existing Docker command or uvicorn. Confirm an upload reaches ready and a second request hits the cache before adding replicas. Drain queued jobs before switching modes.
+3. Set REDIS_URL to the internal endpoint. Leave INGEST_QUEUE unset or use postgres. Start the web service. It creates bl_uploads with the configured registry role. Check that /api/health reports postgres.
+4. A single worker thread drains pending jobs on startup and submission. A session advisory lock prevents overlapping drains. No polling connection is held while idle. A sleeping service resumes work on wake. A stopped worker requires a restart.
+5. A 202 response follows a committed job. The queue caps pending PDF bytes at 64 MiB total with a 32 MiB per-file limit. Treat the database and backups as sensitive. Completion or failure clears the current payload column. Status expires after 24 hours and old rows are pruned on the next drain. PostgreSQL backups can retain older versions.
+6. Interrupted jobs replay from the beginning with deterministic page IDs. After three interrupted claims the next drain fails the job. Normal processing errors require resubmission. The browser resumes polling the last active upload in the same tab. Drain the queue before changing modes.
+
+### Optional separate RQ deployment
+
+Use a dedicated persistent Redis with no eviction for this variant. Configure the same registry and page storage on the API and worker. Set REDIS_URL and INGEST_QUEUE=rq on both services. Start the worker from the repository root with the command below. Export REDIS_URL into the shell before starting RQ.
+Start the API using the existing Docker command or uvicorn. Confirm an upload reaches ready and a second request hits the cache before adding replicas. Drain queued jobs before switching modes.
 
 ```sh
 rq worker --url "$REDIS_URL" --serializer json bitlens
@@ -18,9 +27,13 @@ uvicorn src.main:app --host 0.0.0.0 --port 7860
 
 PostgreSQL serializes writers for each department and file hash or series. The unique date constraint protects publication. Readers use the registry after Qdrant acknowledges page visibility. The systems do **not** share a transaction. An interrupted write may leave unreferenced pages. Retry the same bytes to repair missing metadata. Keep registry reads enabled until reconciliation finishes.
 
-Redis holds answer and embedding data for one hour, job and audit records for 24 hours, and queued PDF bytes encoded as JSON-compatible base64. Treat Redis as sensitive storage. Restrict access, encrypt traffic and plan capacity for the 32 MiB upload limit plus base64 overhead. Queue wait TTL is one hour and job timeout is 30 minutes. Failed RQ payloads can persist for one hour. Re-submit failed uploads manually. The judge runs as a FastAPI background task and can be interrupted by restarts. Redis failure affects requests that rely on it.
+In RQ mode Redis holds answer and embedding data for one hour, job and audit records for 24 hours, and queued PDF bytes encoded as JSON-compatible base64. Treat Redis as sensitive storage. Restrict access, encrypt traffic and plan capacity for the 32 MiB upload limit plus base64 overhead. Queue wait TTL is one hour and job timeout is 30 minutes. Failed RQ payloads can persist for one hour. Re-submit failed uploads manually. The judge runs as a FastAPI background task and can be interrupted by restarts. Redis failure affects requests that rely on it.
 
 The Redis limits are 60 questions and 10 uploads per user per fixed minute window, and 20 authentication attempts per client address. The cache statistics endpoint counts resident answers including expired generations awaiting TTL cleanup.
+
+## Handling Gemini failures
+
+Generation, streaming and judging share a 45-second per-request SDK timeout. Retryable failures include transport errors, 408, 429, 500, 502, 503 and 504. BitLens allows three attempts per model with waits of one and two seconds plus up to half a second of jitter. The SDK has a single attempt per call. A missing model (404) can select a fallback. Streaming retries stop once the first provider chunk arrives. A judge failure can leave the answer available with a skipped evaluation. Look for `gemini.retry` spans.
 
 ## Investigate a wrong answer
 
@@ -50,6 +63,7 @@ docker run -d --name bl-redis-qa -p 127.0.0.1:16389:6379 redis:7-alpine
 docker run -d --name bl-pg-qa -e POSTGRES_PASSWORD=localtest -p 127.0.0.1:15439:5432 postgres:16-alpine
 docker run -d --name bl-vector-qa -p 127.0.0.1:16333:6333 qdrant/qdrant:v1.16.3
 # Wait until PostgreSQL, Qdrant and Redis are ready.
+BITLENS_PG_TEST=1 python -m pytest -q
 PYTHONPATH=. python tests/stack_smoke.py
 # With Chrome installed and the Vite server running on port 5188
 URL=http://127.0.0.1:5188/ npm --prefix web test
@@ -59,7 +73,7 @@ URL=http://127.0.0.1:5188/ npm --prefix web test
 
 | Check | Observed outcome |
 | --- | --- |
-| [Python suite](../tests/) | 37 passed. Includes 2025, 2027 and backfilled 2026 PDFs, failure recovery and date boundaries. |
+| [Python suite](../tests/) | 42 passed with BITLENS_PG_TEST=1. Includes 2025, 2027 and backfilled 2026 PDFs, failure recovery and date boundaries. |
 | [Separate Uvicorn and RQ processes](../tests/stack_smoke.py) | Queued upload completed after API shutdown. Two workers processing identical bytes returned one duplicate. |
 | Shared retrieval and caching | Two expected revisions returned in order. A restarted API served the second comparison from Redis. Shared quota returned HTTP 429. |
 | [Langfuse SDK](../tests/test_runtime.py) | Local OTLP receiver decoded a shared trace ID across stages, with no test question or answer in the export. |

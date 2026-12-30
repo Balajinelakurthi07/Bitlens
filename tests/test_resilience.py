@@ -103,3 +103,38 @@ durable.drain(crash, threading.Event())
         cur.execute("SELECT attempts,payload IS NULL FROM bl_uploads WHERE job_id=%s", (job,))
         assert cur.fetchone() == (2, True)
     store.client.close()
+
+
+def test_sdk_transient_http_response():
+    """Verify SDK error mapping and exact HTTP attempt count without calling Google."""
+    import json
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+    from google.genai import types
+
+    attempts = []
+
+    class FakeGemini(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            attempts.append(self.path)
+            if len(attempts) < 3:
+                self.send_response(503)
+                data = {"error": {"code": 503, "message": "busy", "status": "UNAVAILABLE"}}
+            else:
+                self.send_response(200)
+                data = {"candidates": [{"content": {"parts": [{"text": "recovered"}]}}]}
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(data).encode())
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), FakeGemini) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        with patch.dict(os.environ, {"GOOGLE_GEMINI_BASE_URL": f"http://127.0.0.1:{server.server_port}"}):
+            with gemini.client("test-only") as sdk:
+                assert "127.0.0.1" in sdk._api_client._http_options.base_url
+                result = gemini.retry(sdk.models.generate_content, model="gemini-2.5-flash",
+                                      contents="check", config=types.GenerateContentConfig())
+        server.shutdown()
+    assert result.text == "recovered"
+    assert len(attempts) == 3
