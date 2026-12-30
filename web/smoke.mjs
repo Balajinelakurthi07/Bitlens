@@ -28,6 +28,9 @@ try {
     const fixture = {
       doc_name: "Annual.pdf",
       doc_id: "A",
+      series_id: "friendly",
+      department_id: "finance",
+      valid_from: "2026-01-01",
       total_pages: 9,
       page_num: 8,
       score: 1,
@@ -69,14 +72,30 @@ try {
           },
         });
       }
-      if (path === "/api/documents")
-        return route.fulfill({ json: { documents: [fixture] } });
+      if (path === "/api/documents") {
+        const prior = {
+          ...fixture,
+          doc_id: "older",
+          doc_name: "Previous.pdf",
+          valid_from: "2025-01-01",
+          valid_to: "2026-01-01",
+        };
+        return route.fulfill({
+          json: {
+            documents: [
+              route.request().url().includes("2025-01-01") ? prior : fixture,
+            ],
+            history: [prior, fixture],
+          },
+        });
+      }
       if (path.startsWith("/api/pages/"))
         return route.fulfill({
           contentType: "image/svg+xml",
           body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"></svg>',
         });
       assert.equal(path, "/api/query/stream");
+      assert.equal(route.request().postDataJSON().compare_to, "2025-02-01");
       const events = [
         {
           type: "sources",
@@ -99,22 +118,40 @@ try {
     await p.getByPlaceholder("Password").fill("test-login");
     await p.locator("dialog form button").click();
     const upload = () =>
-      p
-        .locator("input[type=file]")
-        .setInputFiles({
-          name: "Annual.pdf",
-          mimeType: "application/pdf",
-          buffer: Buffer.from("mock"),
-        });
+      p.locator("input[type=file]").setInputFiles({
+        name: "Annual.pdf",
+        mimeType: "application/pdf",
+        buffer: Buffer.from("mock"),
+      });
+    await p.getByText("History", { exact: true }).click();
+    await p.getByText("Previous.pdf", { exact: false }).first().click();
+    await p
+      .locator('select[aria-label="Document scope"] option[value="older"]')
+      .waitFor({ state: "attached" });
+    assert.equal(
+      await p.getByLabel("As of", { exact: true }).inputValue(),
+      "2025-01-01",
+    );
     await upload();
+    await p.locator(".versions select").selectOption("friendly");
+    await p.locator(".versions input").fill("2026-01-01");
+    await p
+      .getByText("This document already has a version on that date.")
+      .waitFor();
+    await p.locator(".versions input").fill("2027-01-01");
+    await shot("revision");
+    await p.getByText("Index PDF").click();
     await p.getByText("4 / 9 pages").waitFor();
     await shot("ingestion");
     await p.getByText("Report ready").waitFor();
     await upload();
+    await p.getByText("Index PDF").click();
     await p.getByText("Already indexed · Using existing report").waitFor();
+    await p.getByText("Compare dates").click();
+    await p.locator(".compare input").fill("2025-02-01");
     await p.getByPlaceholder("Ask about your reports…").fill("Revenue?");
     await p.getByLabel("Send", { exact: true }).click();
-    await p.getByText("Quarter.pdf · p. 8 ↗").click();
+    await p.getByText("Quarter.pdf · p. 8 · 2026-01-01 ↗").click();
     await p.getByAltText("Quarter.pdf page 8").waitFor();
     await p.getByText("Sign out").click();
     assert.deepEqual(errors, []);

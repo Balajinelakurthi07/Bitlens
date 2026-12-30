@@ -1,6 +1,8 @@
 """Thread-safe LRU + TTL query cache for BitLens."""
 
 import copy
+import json
+from src.runtime import REDIS_URL, redis_client
 import threading
 import time
 from collections import OrderedDict
@@ -107,3 +109,36 @@ class QueryCache:
 
 
 query_cache = QueryCache()
+
+
+class RedisCache(QueryCache):
+    """Use generation keys so invalidation never flushes unrelated Redis data."""
+
+    def _key(self, role, department_id, doc_id, query):
+        import hashlib
+        from src.config import settings
+        epoch = redis_client().get("bl:epoch") or b"0"
+        key = self.make_key(role, department_id, doc_id, query)
+        return "bl:answer:" + hashlib.sha256(epoch + json.dumps(
+            [settings.GEMINI_MODEL, key]).encode()).hexdigest()
+
+    def get(self, role, department_id, doc_id, query):
+        raw = redis_client().get(self._key(role, department_id, doc_id, query))
+        redis_client().incr("bl:hits" if raw else "bl:misses")
+        return json.loads(raw) if raw else None
+
+    def set(self, role, department_id, doc_id, query, value):
+        redis_client().setex(self._key(role, department_id, doc_id, query),
+                             self.ttl_seconds, json.dumps(value))
+
+    def clear(self):
+        redis_client().incr("bl:epoch")
+
+    def stats(self):
+        hits, misses = redis_client().mget("bl:hits", "bl:misses")
+        return {"hits": int(hits or 0), "misses": int(misses or 0),
+                "size": sum(1 for _ in redis_client().scan_iter("bl:answer:*"))}
+
+
+if REDIS_URL:
+    query_cache = RedisCache()

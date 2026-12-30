@@ -909,3 +909,71 @@ th {
     animation: none;
   }
 }
+.versionbar {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.versionbar input {
+  padding: 6px;
+  font-size: 13px;
+}
+.versionbar .pick {
+  color: var(--accent);
+  position: relative;
+  margin-left: auto;
+}
+.pick input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.pick:focus-within {
+  outline: 2px solid;
+}
+.library select {
+  max-width: 100%;
+  width: 100%;
+}
+.versions {
+  overflow-wrap: anywhere;
+  max-height: 85dvh;
+}
+.versions form label,
+.versions section button {
+  display: grid;
+  gap: 6px;
+  text-align: left;
+  width: 100%;
+}
+.versions section {
+  margin-top: 18px;
+}
+.versions section button {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.versions section small {
+  color: var(--accent);
+}
+.versions select,
+.versions input {
+  width: 100%;
+  min-width: 0;
+}
+.compare {
+  width: 100%;
+  font-size: 13px;
+}
+.compare summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.compare[open] summary {
+  margin-bottom: 8px;
+}

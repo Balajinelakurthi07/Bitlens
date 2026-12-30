@@ -22,6 +22,14 @@ CRITICAL INSTRUCTIONS:
 """
 
 
+def usage(response):
+    details = getattr(response, "usage_metadata", None)
+    if not details:
+        return None
+    return {"input": details.prompt_token_count or 0,
+            "output": (details.candidates_token_count or 0) + (getattr(details, "thoughts_token_count", 0) or 0)}
+
+
 class MultimodalGenerator:
     """Generates grounded financial answers from retrieved page screenshots using Gemini."""
 
@@ -92,6 +100,7 @@ class MultimodalGenerator:
                     "answer": answer_text,
                     "cited_pages": cited_pages,
                     "model": m,
+                    "usage": usage(response),
                     "finish_reason": finish_reason,
                 }
             except Exception as e:
@@ -111,7 +120,8 @@ class MultimodalGenerator:
         for index, p in enumerate(retrieved_pages, 1):
             page_num = p["page_num"]
             doc_name = p.get("doc_name", "Document")
-            contents.append(f"--- Source S{index} | Document: {doc_name} | Page {page_num} ---")
+            period = " | As of " + p["evidence_date"] if p.get("evidence_date") else ""
+            contents.append(f"--- Source S{index} | Document: {doc_name} | Page {page_num}{period} ---")
 
             pil_img: Image.Image = p["image"]
             buf = io.BytesIO()
@@ -125,7 +135,7 @@ class MultimodalGenerator:
 
         return contents
 
-    def stream_answer(self, query, retrieved_pages):
+    def stream_answer(self, query, retrieved_pages, *, metrics=None):
         """Use source IDs so equal page numbers in different reports stay distinct."""
         if not self.client:
             raise RuntimeError("Gemini is not configured")
@@ -143,6 +153,10 @@ class MultimodalGenerator:
                 for chunk in self.client.models.generate_content_stream(
                     model=model, contents=contents, config=config
                 ):
+                    if metrics is not None:
+                        metrics["model"] = model
+                        if usage(chunk):
+                            metrics["usage"] = usage(chunk)
                     if chunk.candidates and chunk.candidates[0].finish_reason:
                         complete = chunk.candidates[0].finish_reason == types.FinishReason.STOP
                     if chunk.text:

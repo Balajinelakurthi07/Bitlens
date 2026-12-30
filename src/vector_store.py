@@ -92,7 +92,9 @@ class QdrantVectorStore:
         if not points:
             return None
         payload = points[0].payload
-        return {k: payload[k] for k in ("doc_id", "doc_name", "department_id", "total_pages")}
+        return {**{k: payload[k] for k in ("doc_id", "doc_name", "department_id", "total_pages")},
+                "series_id": payload.get("series_id") or payload["doc_id"],
+                "valid_from": payload.get("valid_from")}
 
     def publish_pdf(self, doc_id: str, department_id: str, digest: str):
         # One payload update after all vector batches have been acknowledged.
@@ -130,6 +132,8 @@ class QdrantVectorStore:
                         "department_id": p.get("department_id"),
                         "page_num": p["page_num"],
                         "total_pages": p["total_pages"],
+                        "series_id": p.get("series_id") or p["doc_id"],
+                        "valid_from": p.get("valid_from"),
                         "image_url": p.get("image_url", ""),
                         **({"pdf_sha256": p["pdf_sha256"], "ingestion_state": "pending"}
                            if p.get("pdf_sha256") else {}),
@@ -157,12 +161,18 @@ class QdrantVectorStore:
         doc_id: Optional[str] = None,
         department_id: Optional[str] = None,
         allowed_department_ids: Optional[List[str]] = None,
+        eligible_ids: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
         """
         Executes Late Interaction (MAX_SIM) search over page multi-vectors.
         Enforces Zero-Trust department multi-tenancy filters when provided.
         """
         must_conditions = []
+        if eligible_ids is not None:
+            if not eligible_ids or (doc_id and doc_id not in eligible_ids):
+                return []
+            if not doc_id:
+                must_conditions.append(models.FieldCondition(key="doc_id", match=models.MatchAny(any=eligible_ids)))
         if doc_id:
             must_conditions.append(models.FieldCondition(key="doc_id", match=models.MatchValue(value=doc_id)))
         if department_id:
@@ -235,6 +245,8 @@ class QdrantVectorStore:
                 if doc_id and doc_id not in docs:
                     docs[doc_id] = {
                         "doc_id": doc_id,
+                        "series_id": payload.get("series_id") or doc_id,
+                        "valid_from": payload.get("valid_from"),
                         "doc_name": payload.get("doc_name", "document.pdf"),
                         "department_id": payload.get("department_id") or "finance",
                         "total_pages": payload.get("total_pages") or 0,

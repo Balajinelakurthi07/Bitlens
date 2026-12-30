@@ -11,7 +11,10 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
-from datetime import datetime, timezone
+from src.versions import day, timeline
+from src import runtime, workflow
+from src.telemetry import TraceMiddleware, span, current as trace_context
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -52,6 +55,8 @@ app = FastAPI(
     description="OCR-Free Multimodal Late Interaction RAG with RBAC Multi-Tenancy and 1-Bit Binary Quantization.",
     version="2.1.0",
 )
+
+app.add_middleware(TraceMiddleware)
 
 if (STATIC_DIR / "assets").exists():
     app.mount("/assets", StaticFiles(directory=str(STATIC_DIR / "assets")), name="assets")
@@ -258,6 +263,8 @@ _active_uploads: Dict[tuple[str, str], str] = {}
 
 
 def _set_job(job_id: str, **updates: Any) -> None:
+    if runtime.REDIS_URL:
+        return runtime.update("job", job_id, dict(job_id=job_id, **updates))
     with _jobs_lock:
         if job_id not in _jobs:
             _jobs[job_id] = {"job_id": job_id}
@@ -265,6 +272,8 @@ def _set_job(job_id: str, **updates: Any) -> None:
 
 
 def _get_job(job_id: str) -> Optional[Dict[str, Any]]:
+    if runtime.REDIS_URL:
+        return runtime.lookup("job", job_id)
     with _jobs_lock:
         job = _jobs.get(job_id)
         return dict(job) if job is not None else None
@@ -278,6 +287,8 @@ _audits: Dict[str, Dict[str, Any]] = {}
 
 
 def _set_audit(audit_id: str, **updates: Any) -> None:
+    if runtime.REDIS_URL:
+        return runtime.update("audit", audit_id, dict(audit_id=audit_id, **updates))
     with _audits_lock:
         if audit_id not in _audits:
             _audits[audit_id] = {"audit_id": audit_id}
@@ -285,6 +296,8 @@ def _set_audit(audit_id: str, **updates: Any) -> None:
 
 
 def _get_audit(audit_id: str) -> Optional[Dict[str, Any]]:
+    if runtime.REDIS_URL:
+        return runtime.lookup("audit", audit_id)
     with _audits_lock:
         audit = _audits.get(audit_id)
         return dict(audit) if audit is not None else None
@@ -297,12 +310,12 @@ def _run_live_judge_audit(
     retrieved_pages: List[Dict[str, Any]],
 ) -> None:
     try:
-        verdict = judge.evaluate(
-            query=query_text,
-            answer=answer_text,
-            retrieved_pages=retrieved_pages,
-        )
-        _set_audit(audit_id, status="done", **verdict)
+        with span("judge"):
+            verdict = judge.evaluate(
+                query=query_text, answer=answer_text, retrieved_pages=retrieved_pages,
+            )
+        with span("judge.result", score=verdict.get("overall_score")):
+            _set_audit(audit_id, status="done", **verdict)
     except Exception as exc:
         logger.debug(f"Live judge audit {audit_id} skipped/failed: {exc}")
         _set_audit(audit_id, status="skipped", error="Processing failed")
@@ -346,6 +359,8 @@ class LoginRequest(BaseModel):
 
 
 class QueryRequest(BaseModel):
+    compare_to: Optional[date] = None
+    as_of: Optional[date] = None
     query: Optional[str] = Field(default=None, description="User financial/legal question")
     question: Optional[str] = Field(default=None, description="Alias for query")
     doc_id: Optional[str] = Field(default=None, description="Optional document ID scope")
@@ -358,28 +373,59 @@ class QueryRequest(BaseModel):
 # ---------------------------------------------------------------------------
 # Background PDF Ingestion Worker
 # ---------------------------------------------------------------------------
-def _run_ingestion_job(
+def _run_ingestion_job(*args):
+    job_id, _, _, dept, _, digest, family, *_ = args
+    with span("ingestion") as info:
+        try:
+            with runtime.writer(dept, digest, family):
+                _index_pdf(*args)
+                info["stage"] = (_get_job(job_id) or {}).get("stage")
+        except Exception:
+            _set_job(job_id, stage="failed", message="Indexing unavailable. Retry upload.")
+            logger.exception("Writer failed")
+            if runtime.QUEUED:
+                raise
+        finally:
+            with _jobs_lock:
+                _active_uploads.pop((dept, digest), None)
+
+
+def _index_pdf(
     job_id: str,
     doc_id: str,
     doc_name: str,
     department_id: str,
     pdf_bytes: bytes,
     digest: str,
+    series_id: str,
+    valid_from: str,
+    revision: bool,
 ) -> None:
     t0 = time.perf_counter()
     try:
         existing = vector_store.find_pdf(department_id, digest)
         if existing:
+            if revision and (existing["series_id"] != series_id or existing["valid_from"] != valid_from):
+                _set_job(job_id, stage="failed", message="This file already belongs to another revision. No changes made.")
+                return
+            runtime.publish(existing)
             _set_job(job_id, **existing, stage="ready", duplicate=True,
                      message="Already indexed. Opened the existing report.")
             return
 
+        if revision:
+            family = [d for d in runtime.documents(vector_store, [department_id])
+                      if d["series_id"] == series_id]
+            if not family or any(d["valid_from"] == valid_from for d in family):
+                _set_job(job_id, stage="failed", message="Unknown report or effective date already in use.")
+                return
         _set_job(
             job_id,
             stage="rendering",
             message="Rendering PDF pages",
         )
-        pages = pdf_processor.rasterize_pdf(pdf_source=pdf_bytes, doc_id=doc_id)
+        with span("pdf.render"):
+            pages = pdf_processor.rasterize_pdf(pdf_source=pdf_bytes, doc_id=doc_id)
         total_pages = len(pages)
         if total_pages == 0:
             raise ValueError("Uploaded PDF contains zero pages.")
@@ -404,7 +450,8 @@ def _run_ingestion_job(
         embeddings = []
         for offset in range(0, total_pages, 24):
             batch = pil_images[offset:offset + 24]
-            encoded = encoder.encode_images(batch, batch_size=8)
+            with span("pdf.encode", pages=len(batch)):
+                encoded = encoder.encode_images(batch, batch_size=8)
             if len(encoded) != len(batch):
                 raise ValueError("Incomplete page embeddings")
             embeddings.extend(encoded)
@@ -424,15 +471,19 @@ def _run_ingestion_job(
                 "total_pages": total_pages,
                 "multivector": emb,
                 "pdf_sha256": digest,
+                "series_id": series_id, "valid_from": valid_from,
                 "image_url": p["image_url"],
             }
             for p, emb in zip(pages, embeddings)
         ]
         for offset in range(0, total_pages, 8):
             chunk = records[offset:offset + 8]
-            vector_store.upsert_pages(chunk)
+            with span("pdf.upsert", pages=len(chunk)):
+                vector_store.upsert_pages(chunk)
             _set_job(job_id, completed_pages=offset + len(chunk))
         vector_store.publish_pdf(doc_id, department_id, digest)
+        runtime.publish(dict(doc_id=doc_id, department_id=department_id, series_id=series_id,
+                             valid_from=valid_from, doc_name=doc_name, total_pages=total_pages))
 
         query_cache.clear()
 
@@ -457,9 +508,7 @@ def _run_ingestion_job(
             elapsed_s=round(time.perf_counter() - t0, 2),
             message="Could not index this PDF.",
         )
-    finally:
-        with _jobs_lock:
-            _active_uploads.pop((department_id, digest), None)
+
 
 
 # ---------------------------------------------------------------------------
@@ -493,6 +542,8 @@ _auth_attempts: OrderedDict[str, tuple[float, int]] = OrderedDict()
 
 def _limit_auth(request: Request):
     address = request.client.host if request.client else "unknown"
+    if runtime.REDIS_URL:
+        return runtime.limit("auth", address, 20)
     now = time.monotonic()
     start, count = _auth_attempts.pop(address, (now, 0))
     if now - start >= 60:
@@ -561,11 +612,15 @@ async def auth_me(request: Request):
 @app.get("/api/documents")
 def list_documents(
     request: Request,
+    as_of: Optional[date] = None,
 ):
     resolved_role, allowed_depts, _ = _resolve_auth_context(request)
 
-    authorized_docs = vector_store.list_documents(allowed_department_ids=allowed_depts)
+    when = day(as_of)
+    history = timeline(runtime.documents(vector_store, allowed_depts), when)
+    authorized_docs = [d for d in history if d["effective"]]
     return {
+        "as_of": when, "history": history,
         "role": resolved_role,
         "department_id": resolved_role,
         "allowed_department_ids": allowed_depts,
@@ -580,9 +635,11 @@ async def upload_pdf(
     request: Request,
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
+    series_id: Optional[str] = Form(None),
+    valid_from: Optional[date] = Form(None),
     department_id: Optional[str] = Form(None),
 ):
-    resolved_role, allowed_depts, _ = _resolve_auth_context(request)
+    resolved_role, allowed_depts, profile = _resolve_auth_context(request)
 
     dept = (department_id or resolved_role).strip().lower()
     if dept not in VALID_DEPARTMENTS:
@@ -600,6 +657,7 @@ async def upload_pdf(
     if not filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported.")
 
+    runtime.limit("upload", profile["id"], 10)
     pdf_bytes = await file.read(32 * 1024 * 1024 + 1)
     if len(pdf_bytes) > 32 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="PDF size limit is 32 MiB.")
@@ -607,21 +665,39 @@ async def upload_pdf(
         raise HTTPException(status_code=400, detail="Uploaded PDF file is empty.")
 
     digest = hashlib.sha256(pdf_bytes).hexdigest()
+    if series_id and not valid_from:
+        raise HTTPException(422, "Choose an effective date for the revision.")
+    start = day(valid_from)
     key = (dept, digest)
     with _jobs_lock:
         running = _active_uploads.get(key)
         if running:
-            return {**_get_job(running), "joined": True}
+            current = _get_job(running)
+            if (series_id and current["series_id"] != series_id) or current["valid_from"] != start:
+                raise HTTPException(409, "This file is being indexed with different version details.")
+            return {**current, "joined": True}
+        if series_id and any(_get_job(j)["series_id"] == series_id and _get_job(j)["department_id"] == dept
+                             for j in _active_uploads.values()):
+            raise HTTPException(409, "Wait for the current revision to finish.")
 
         job_id = str(uuid.uuid4())
         # Retrying a partial upload overwrites the same page IDs.
         doc_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"bitlens:{dept}:{digest}"))
-        _active_uploads[key] = job_id
+        if not runtime.QUEUED:
+            _active_uploads[key] = job_id
         _set_job(job_id, doc_id=doc_id, doc_name=filename, department_id=dept,
-                 stage="checking", total_pages=0, completed_pages=0,
+                 series_id=series_id or doc_id, valid_from=start, stage="checking", total_pages=0, completed_pages=0,
                  elapsed_s=0.0, message="Checking for duplicate reports")
 
-    background_tasks.add_task(_run_ingestion_job, job_id, doc_id, filename, dept, pdf_bytes, digest)
+    args = (job_id, doc_id, filename, dept, pdf_bytes, digest, series_id or doc_id, start, bool(series_id))
+    if runtime.QUEUED:
+        from starlette.concurrency import run_in_threadpool
+        try:
+            await run_in_threadpool(runtime.enqueue, args + (trace_context.get(),))
+        except Exception as exc:
+            raise HTTPException(503, "Upload queue unavailable. Retry later.") from exc
+    else:
+        background_tasks.add_task(_run_ingestion_job, *args)
     return _get_job(job_id)
 
 
@@ -631,6 +707,9 @@ async def get_job_status(request: Request, job_id: str):
     job = _get_job(job_id)
     if job is None or job.get("department_id") not in allowed:
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
+    if runtime.QUEUED and job.get("stage") not in ("failed", "ready"):
+        if runtime.abandoned(job_id):
+            return dict(job, stage="failed", message="Worker unavailable or job expired. Retry upload.")
     return job
 
 
@@ -653,7 +732,7 @@ def query_documents(request: Request, body: QueryRequest, background_tasks: Back
     if not query_text:
         raise HTTPException(status_code=400, detail="Query text cannot be empty.")
 
-    resolved_role, allowed_depts, _ = _resolve_auth_context(request)
+    resolved_role, allowed_depts, profile = _resolve_auth_context(request)
 
     requested_dept = body.department_id.strip().lower() if body.department_id else None
     if requested_dept and requested_dept not in allowed_depts:
@@ -664,12 +743,14 @@ def query_documents(request: Request, body: QueryRequest, background_tasks: Back
 
     active_acl = (requested_dept or resolved_role).upper()
 
-    cached = query_cache.get(
-        role=resolved_role,
-        department_id=requested_dept,
-        doc_id=body.doc_id,
-        query=query_text,
-    )
+    runtime.limit("query", profile["id"], 60)
+    catalogs, stamp = workflow.plan(vector_store, [requested_dept] if requested_dept else allowed_depts, body)
+    cache_role = f"{resolved_role}:{stamp}:{body.top_k}:{body.audit}"
+    with span("cache") as info:
+        cached = query_cache.get(
+            role=cache_role, department_id=requested_dept, doc_id=body.doc_id, query=query_text,
+        )
+        info["hit"] = cached is not None
     if cached is not None:
         cached["cache_hit"] = True
         cached["active_acl"] = active_acl
@@ -678,13 +759,7 @@ def query_documents(request: Request, body: QueryRequest, background_tasks: Back
         return cached
 
     t_search0 = time.perf_counter()
-    retrieved_pages = retriever.retrieve(
-        query=query_text,
-        top_k=body.top_k,
-        doc_id=body.doc_id,
-        department_id=requested_dept,
-        allowed_department_ids=allowed_depts,
-    )
+    retrieved_pages = workflow.search(retriever, query_text, body, requested_dept, allowed_depts, catalogs)
     search_ms = round((time.perf_counter() - t_search0) * 1000, 1)
 
     if not retrieved_pages:
@@ -704,14 +779,29 @@ def query_documents(request: Request, body: QueryRequest, background_tasks: Back
         }
 
     t_vlm0 = time.perf_counter()
-    synthesis = generator.generate_answer(
-        query=query_text,
-        retrieved_pages=retrieved_pages,
-    )
+    with span("generation") as info:
+        if body.compare_to:
+            metrics = {}
+            answer = "".join(generator.stream_answer(workflow.prompt(query_text, body),
+                                                       retrieved_pages, metrics=metrics))
+            ids = sorted(set(map(int, re.findall(r"\[S(\d+)\]", answer))))
+            synthesis = dict(answer=answer, cited_sources=ids,
+                             cited_pages=[retrieved_pages[i-1]["page_num"] for i in ids
+                                          if 1 <= i <= len(retrieved_pages)],
+                             model=metrics.get("model", settings.GEMINI_MODEL), usage=metrics.get("usage"))
+        else:
+            synthesis = generator.generate_answer(query=query_text, retrieved_pages=retrieved_pages)
+        info.update(model=synthesis["model"], usage=synthesis.get("usage"))
+        if body.compare_to:
+            info["invalid_citations"] = sum(not 1 <= i <= len(retrieved_pages) for i in ids)
+        else:
+            info["invalid_citations"] = len(set(synthesis["cited_pages"]) -
+                                            {p["page_num"] for p in retrieved_pages})
     vlm_s = round(time.perf_counter() - t_vlm0, 2)
 
     serialized_pages = [
         {
+            **{k: p.get(k) for k in ("series_id", "valid_from", "valid_to", "evidence_date")},
             "doc_id": p["doc_id"],
             "doc_name": p.get("doc_name") or "Document",
             "department_id": p.get("department_id") or resolved_role,
@@ -733,12 +823,13 @@ def query_documents(request: Request, body: QueryRequest, background_tasks: Back
             _run_live_judge_audit,
             audit_id,
             query_text,
-            synthesis["answer"],
-            retrieved_pages,
+            re.sub(r"\[S(\d+)\]", r"[Page \1]", synthesis["answer"]) if body.compare_to else synthesis["answer"],
+            [dict(p, page_num=i) for i, p in enumerate(retrieved_pages, 1)] if body.compare_to else retrieved_pages,
         )
 
     response_payload = {
         "answer": synthesis["answer"],
+        "cited_sources": synthesis.get("cited_sources", []),
         "cited_pages": synthesis["cited_pages"],
         "retrieved_pages": serialized_pages,
         "model": synthesis["model"],
@@ -756,7 +847,7 @@ def query_documents(request: Request, body: QueryRequest, background_tasks: Back
 
     if finish_reason == "STOP":
         query_cache.set(
-            role=resolved_role,
+            role=cache_role,
             department_id=requested_dept,
             doc_id=body.doc_id,
             query=query_text,
@@ -769,7 +860,7 @@ def query_documents(request: Request, body: QueryRequest, background_tasks: Back
 @app.get("/api/pages/{doc_id}/{page_num}")
 def get_page_image(request: Request, doc_id: str, page_num: int):
     _, allowed, _ = _resolve_auth_context(request)
-    docs = vector_store.list_documents(allowed_department_ids=allowed)
+    docs = runtime.documents(vector_store, allowed)
     if not any(d["doc_id"] == doc_id and page_num <= d["total_pages"] for d in docs):
         raise HTTPException(status_code=404, detail="Page unavailable.")
     if page_num < 1:
@@ -788,14 +879,16 @@ def get_page_image(request: Request, doc_id: str, page_num: int):
 @app.post("/api/query/stream")
 def stream_documents(request: Request, body: QueryRequest, background_tasks: BackgroundTasks):
     """Newline-delimited JSON with early evidence and incremental Gemini output."""
-    role, allowed, _ = _resolve_auth_context(request)
+    role, allowed, profile = _resolve_auth_context(request)
     query = (body.query or body.question or "").strip()
     if not 1 <= len(query) <= 4000:
         raise HTTPException(400, "Enter a question of up to 4000 characters.")
     dept = (body.department_id or "").strip().lower() or None
     if dept and dept not in allowed:
         raise HTTPException(403, "Department unavailable.")
-    key = dict(role=f"stream:{role}:{body.top_k}:{body.audit}", department_id=dept,
+    runtime.limit("query", profile["id"], 60)
+    catalogs, stamp = workflow.plan(vector_store, [dept] if dept else allowed, body)
+    key = dict(role=f"stream:{role}:{stamp}:{body.top_k}:{body.audit}", department_id=dept,
                doc_id=body.doc_id, query=query)
 
     def event(kind, **data):
@@ -808,26 +901,32 @@ def stream_documents(request: Request, body: QueryRequest, background_tasks: Bac
 
         try:
             yield event("status", message="Searching pages")
-            cached = query_cache.get(**key)
+            with span("cache") as info:
+                cached = query_cache.get(**key)
+                info["hit"] = cached is not None
             if cached:
                 yield event("sources", pages=cached["pages"], cached=True)
                 yield event("delta", text=cached["text"], cached=True)
                 yield event("done", cached=True, audit_id=cached["audit_id"], total_ms=elapsed())
                 return
-            pages = retriever.retrieve(query=query, top_k=body.top_k, doc_id=body.doc_id,
-                                       department_id=dept, allowed_department_ids=allowed)
+            pages = workflow.search(retriever, query, body, dept, allowed, catalogs)
             search_ms = elapsed()
             sources = [{k: p.get(k) for k in ("doc_id", "doc_name", "page_num", "total_pages",
-                                               "score", "is_matched")} for p in pages]
+                                               "score", "is_matched", "series_id", "valid_from", "valid_to", "evidence_date")} for p in pages]
             yield event("sources", pages=sources)
             text = ""
             audit_id = None
             if not pages:
                 yield event("delta", text="No matching pages found. Try another question or report.")
             else:
-                for chunk in generator.stream_answer(query, pages):
-                    text += chunk
-                    yield event("delta", text=chunk)
+                with span("generation.stream") as info:
+                    chunks = generator.stream_answer(workflow.prompt(query, body), pages, metrics=info)
+                    for chunk in chunks:
+                        info.setdefault("first_token_ms", elapsed())
+                        text += chunk
+                        yield event("delta", text=chunk)
+                    info["invalid_citations"] = sum(not 1 <= int(i) <= len(pages)
+                                                    for i in re.findall(r"\[S(\d+)\]", text))
                 if body.audit:
                     audit_id = str(uuid.uuid4())
                     _set_audit(audit_id, status="pending", role=role)

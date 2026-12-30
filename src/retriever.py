@@ -1,4 +1,6 @@
 import io
+from src.telemetry import span
+from src import runtime
 import logging
 from typing import List, Dict, Any, Optional
 from PIL import Image
@@ -23,30 +25,36 @@ class VisualRetriever:
         doc_id: Optional[str] = None,
         department_id: Optional[str] = None,
         allowed_department_ids: Optional[List[str]] = None,
+        catalog: Optional[dict] = None,
     ) -> List[Dict[str, Any]]:
         """
         Encodes query into multi-vector, searches Qdrant, expands top pages to [N-1, N, N+1],
         and loads their page images. Enforces department multi-tenancy filters when provided.
         """
+        if catalog is not None and (not catalog or (doc_id and doc_id not in catalog)):
+            return []
+        eligible = list(catalog) if catalog is not None else None
         k = top_k or self.top_k
         store_mode = "Qdrant Cloud" if vector_store.is_remote else "Local Qdrant"
         logger.info(f"Retriever active: using {store_mode} (collection='{vector_store.collection_name}')")
 
         # 1. Encode text query into multi-vector [num_tokens, 128]
-        query_multivector = encoder.encode_query(query)
+        with span("encoding") as info:
+            query_multivector = runtime.embedding(query, encoder, info)
 
         # 2. Query Qdrant for top-K pages (oversample when searching across all docs for multi-doc diversity)
         search_limit = max(k * 5, 10) if doc_id is None else k
-        raw_hits = vector_store.search(
-            query_multivector=query_multivector,
-            limit=search_limit,
-            doc_id=doc_id,
-            department_id=department_id,
-            allowed_department_ids=allowed_department_ids,
-        )
+        with span("qdrant.search"):
+            raw_hits = vector_store.search(
+                query_multivector=query_multivector,
+                limit=search_limit, eligible_ids=eligible,
+                doc_id=doc_id,
+                department_id=department_id,
+                allowed_department_ids=allowed_department_ids,
+            )
 
         if not raw_hits:
-            logger.warning(f"No pages retrieved for query: '{query}'")
+            logger.warning("No pages retrieved")
             return []
 
         # Group by doc_id and allocate up to 2 seed pages per document (up to 6 total pages across docs)
@@ -58,14 +66,14 @@ class VisualRetriever:
 
             if allowed_department_ids is not None and k >= 2:
                 try:
-                    auth_docs = vector_store.list_documents(allowed_department_ids=allowed_department_ids)
+                    auth_docs = list(catalog.values()) if catalog is not None else vector_store.list_documents(allowed_department_ids=allowed_department_ids)
                     if len(auth_docs) > 1:
                         for doc_meta in auth_docs[:6]:
                             d_id = doc_meta.get("doc_id")
                             if d_id and len(per_doc_buckets.get(d_id, [])) < 2:
                                 doc_hits = vector_store.search(
                                     query_multivector=query_multivector,
-                                    limit=2,
+                                    limit=2, eligible_ids=eligible,
                                     doc_id=d_id,
                                     department_id=department_id,
                                     allowed_department_ids=allowed_department_ids,
@@ -148,6 +156,8 @@ class VisualRetriever:
         retrieved_results: List[Dict[str, Any]] = []
         for p in sorted_pages:
             try:
+                if catalog is not None:
+                    p.update(catalog[p["doc_id"]])
                 img_bytes = storage_service.get_page_bytes(
                     doc_id=p["doc_id"],
                     page_num=p["page_num"],

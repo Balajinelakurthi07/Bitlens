@@ -1,3 +1,4 @@
+import { Versions } from "./Versions";
 import { Ingestion, type UploadJob } from "./Ingestion";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -6,7 +7,6 @@ import {
   ArrowUpRight,
   ArrowUp,
   FileText,
-  Upload,
   Square,
   Minus,
   Plus,
@@ -111,10 +111,25 @@ export function Workspace({
     [job, progress] = useState<UploadJob | null>(null);
   const abort = useRef<AbortController | null>(null),
     bottom = useRef<HTMLDivElement>(null);
-  async function refresh() {
-    const data = await (await request("documents")).json();
+  const [history, setHistory] = useState<Doc[]>([]);
+  const [compare, setCompare] = useState("");
+  const [asOf, setAsOf] = useState("");
+  const requestId = useRef(0);
+  async function refresh(date = "", id = "") {
+    const current = ++requestId.current;
+    const data = await (
+      await request("documents" + (date ? "?as_of=" + date : ""))
+    ).json();
+    if (current !== requestId.current) return;
+    setHistory(data.history || data.documents);
     setDocs(data.documents);
-    if (data.documents.length) open({ ...data.documents[0], page_num: 1 });
+    setAsOf(date);
+    setCompare("");
+    const target = data.documents.find((d: Doc) => d.doc_id === id);
+    select(target ? id : "");
+    const first = target || data.documents[0];
+    open(first ? { ...first, page_num: 1 } : undefined);
+    size(100);
   }
   useEffect(() => {
     if (!demo) {
@@ -141,9 +156,14 @@ export function Workspace({
     flash((i) => i + 1);
     switchTab(true);
   }
-  async function upload(file: File) {
+  async function upload(file: File, date: string, parent?: Doc) {
     const data = new FormData();
     data.append("file", file);
+    data.append("valid_from", date);
+    if (parent?.series_id) {
+      data.append("series_id", parent.series_id);
+      data.append("department_id", parent.department_id!);
+    }
     progress({
       doc_name: file.name,
       stage: "uploading",
@@ -159,9 +179,8 @@ export function Workspace({
         if (current.stage === "failed")
           throw Error(current.message || "Indexing failed.");
         if (current.stage === "ready") {
-          await refresh();
-          select(current.doc_id);
-          open({ ...current, page_num: 1 });
+          await refresh(current.valid_from || "", current.doc_id);
+          update([]);
           size(100);
           progress({
             ...current,
@@ -219,7 +238,13 @@ export function Workspace({
         turn.info =
           "Prewritten answer · Source · Tesla’s Q3 financial summary, page 4.";
       } else {
-        for await (const ev of stream(q, scope, control.signal)) {
+        for await (const ev of stream(
+          q,
+          scope,
+          control.signal,
+          asOf,
+          compare,
+        )) {
           if (ev.type === "sources") {
             turn.pages = ev.pages;
             if (ev.pages.length) {
@@ -303,25 +328,29 @@ export function Workspace({
               <option value="">All reports ({docs.length})</option>
               {docs.map((d) => (
                 <option key={d.doc_id} value={d.doc_id}>
-                  {d.doc_name}
+                  {d.doc_name} {d.valid_from ? " · " + d.valid_from : ""}
                 </option>
               ))}
             </select>
-            <label className="inline">
-              <Upload />
-              Upload
-              <input
-                type="file"
-                disabled={!!job && job.stage !== "ready"}
-                accept=".pdf"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) upload(f);
-                  e.target.value = "";
-                }}
-              />
-            </label>
           </div>
+        )}
+        {!demo && (
+          <Versions
+            compare={compare}
+            setCompare={(date) => {
+              setCompare(date);
+              update([]);
+            }}
+            history={history}
+            asOf={asOf}
+            disabled={!!status || (!!job && job.stage !== "ready")}
+            upload={upload}
+            change={(date, id) => {
+              update([]);
+              warn("");
+              refresh(date, id).catch((e) => warn(String(e)));
+            }}
+          />
         )}
         {job && <Ingestion job={job} close={() => progress(null)} />}
         <div className="messages">
@@ -373,7 +402,13 @@ export function Workspace({
                     const p = t.pages[Number(href?.replace("#source", "")) - 1];
                     return p && href?.startsWith("#source") ? (
                       <button className="cite" onClick={() => view(p)}>
-                        {p.doc_name} · p. {p.page_num} ↗
+                        {p.doc_name} · p. {p.page_num}
+                        {p.evidence_date
+                          ? " · as of " + p.evidence_date
+                          : p.valid_from
+                            ? " · " + p.valid_from
+                            : ""}{" "}
+                        ↗
                       </button>
                     ) : (
                       <>{children}</>

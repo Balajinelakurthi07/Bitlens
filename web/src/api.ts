@@ -1,5 +1,15 @@
-export type Doc = { doc_name: string; doc_id: string; total_pages: number };
+export type Doc = {
+  series_id?: string;
+  department_id?: string;
+  valid_from?: string | null;
+  valid_to?: string | null;
+  effective?: boolean;
+  doc_name: string;
+  doc_id: string;
+  total_pages: number;
+};
 export type Page = Doc & {
+  evidence_date?: string;
   page_num: number;
   is_matched?: boolean;
   score?: number;
@@ -34,9 +44,16 @@ export async function* stream(
   query: string,
   doc_id: string,
   signal: AbortSignal,
+  asOf: string,
+  compare: string,
 ) {
   const response = await request("query/stream", {
-    ...post({ query, doc_id: doc_id || null }),
+    ...post({
+      query,
+      compare_to: compare || null,
+      as_of: asOf || null,
+      doc_id: doc_id || null,
+    }),
     signal,
   });
   const reader = response
